@@ -50,7 +50,11 @@
         delayTimer = 0;
       }
       if (moving) {
-        if (!frameId) frameId = requestAnimationFrame(tick);
+        if (!frameId) {
+          // A completed gesture delay can use the first frame to begin moving.
+          if (previous === null && resumeAt > 0) previous = performance.now();
+          frameId = requestAnimationFrame(tick);
+        }
       } else {
         stopFrame();
         if (ready && !delayTimer) {
