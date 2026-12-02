@@ -1,0 +1,32 @@
+:root {
+  --sheet-tone: #f6f7f9;
+  --sheet-fibres: url("assets/exam-paper.png");
+  --sheet-stock: var(--sheet-tone) var(--sheet-fibres) repeat 0 0 / 288px 288px;
+}
+html.study-paper { background:var(--sheet-stock); color-scheme:light; }
+.study-paper .transcript-header,.study-paper .player,.study-paper .exam-statusbar { background:var(--sheet-stock); }
+.study-paper .sentence,.study-paper .lesson-link { background:transparent; }
+.study-paper .sentence:hover,.study-paper .lesson-link:hover { background:rgb(27 37 49 / .035); }
+.study-paper .sentence[aria-current="true"],.study-paper .lesson-link[aria-current="true"] { background:rgb(27 37 49 / .065); }
+.study-paper .transcript-columns { background:rgb(27 37 49 / .034); }
+.study-paper .segmented button:not([aria-pressed="true"]),.study-paper .control-button:not([aria-pressed="true"]),.study-paper .speed select { background:rgb(255 255 255 / .45); }
+html.study-paper.sheet-landing::after {
+  content:""; position:fixed; inset:0; z-index:100; pointer-events:none;
+  opacity:1; background:var(--sheet-stock);
+}
+html.study-paper.sheet-landing.sheet-revealing::after { opacity:0; transition:opacity .52s cubic-bezier(.32,0,.25,1); }
+.packet .exam-sheet { background:var(--sheet-stock); color:#202328; }
+.paper-flight {
+  position:fixed; z-index:12; left:0; top:0; margin:0; padding:0; overflow:hidden;
+  transform-origin:0 0; pointer-events:none; backface-visibility:hidden; will-change:transform;
+  background:var(--sheet-stock);
+}
+.paper-flight-art { display:block; width:100%; height:100%; }
+.paper-flight-fallback { box-sizing:border-box; padding:10%; color:#27282b; font:15px/1.5 Georgia,"Times New Roman",serif; }
+.paper-flight-fallback small { display:block; font:11px/1.5 Consolas,monospace; }
+.paper-flight-fallback strong { display:block; font:700 35px/1.3 "Songti SC",SimSun,serif; margin:12% 0 7%; }
+.paper-flight-fallback b { display:block; border-bottom:1px solid #62666c; padding-bottom:7%; margin-bottom:6%; }
+@media (prefers-reduced-motion:reduce) {
+  html.study-paper.sheet-landing.sheet-revealing::after { transition:none; }
+  .paper-flight { will-change:auto; }
+}

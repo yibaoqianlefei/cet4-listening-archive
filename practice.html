@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN" class="study-paper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f9">
+  <title>四级听力精听</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="exam.css">
+  <link rel="stylesheet" href="paper-surface.css">
+  <script src="paper-handoff.js"></script>
+  <script defer src="catalog.js"></script>
+  <script defer src="paper-loader.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>四级听力</h1>
+        <p id="paper-label"></p>
+      </div>
+      <nav id="study-mode" class="segmented study-mode" aria-label="学习模式" hidden>
+        <button id="mode-practice" type="button" aria-controls="workspace" aria-pressed="true">精听练习</button>
+        <button id="mode-exam" type="button" aria-controls="exam-view" aria-pressed="false">考试模式</button>
+      </nav>
+      <div class="topbar-actions">
+        <a class="paper-back" href="index.html">试卷库</a>
+        <div id="practice-tools" class="practice-tools" hidden>
+          <div class="overall-progress">
+            <span id="progress-label">已练 0 / 8 段</span>
+            <div id="progress-dots" class="progress-dots" aria-hidden="true"></div>
+          </div>
+          <button class="library-toggle" id="library-toggle" type="button" aria-controls="library" aria-expanded="false">
+            <span id="library-toggle-label">显示目录</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <p id="paper-status" class="paper-status" role="status">正在打开试卷…</p>
+  <div id="workspace" class="workspace is-library-hidden" hidden>
+    <aside id="library" class="library" aria-label="听力材料" hidden>
+      <h2 class="library-heading">本套材料</h2>
+      <nav id="lesson-list" class="lesson-list" aria-label="按题型选择材料"></nav>
+    </aside>
+
+    <main id="main-content" class="main-content">
+      <div id="study-layout" class="study-layout is-support-hidden" data-mode="bilingual">
+        <section class="transcript" aria-labelledby="transcript-title">
+          <div id="transcript-header" class="transcript-header">
+            <div class="material-line">
+              <p><span id="lesson-kind"></span><span aria-hidden="true">·</span><span id="lesson-questions"></span></p>
+              <h2 id="lesson-title"></h2>
+            </div>
+            <div class="transcript-toolbar">
+              <div class="transcript-heading">
+                <h2 id="transcript-title" class="sr-only">逐句精听</h2>
+                <p id="transcript-position"></p>
+              </div>
+              <div class="transcript-tools">
+                <div id="transcript-modes" class="segmented" role="group" aria-label="字幕显示方式">
+                  <button type="button" data-mode="bilingual" aria-pressed="true">中英对照</button>
+                  <button type="button" data-mode="english" aria-pressed="false">只看英文</button>
+                  <button type="button" data-mode="hidden" aria-pressed="false">只听音频</button>
+                </div>
+                <label class="follow-control"><input id="follow" type="checkbox" checked><span>跟随播放</span></label>
+              </div>
+              <div class="question-tools">
+                <button id="support-toggle" class="control-button" type="button" aria-controls="support-panel" aria-expanded="false">显示题目</button>
+                <a id="support-jump" class="text-button" href="#support-panel" hidden>到题目</a>
+              </div>
+            </div>
+            <div class="transcript-columns" aria-hidden="true"><span>时间</span><span>英文原文</span><span>中文对照</span></div>
+          </div>
+          <div id="transcript-body" class="transcript-body"></div>
+          <div id="transcript-hidden" class="transcript-hidden" hidden>
+            <p>字幕已隐藏</p>
+            <button id="restore-subtitles" type="button" class="text-button">显示中英对照</button>
+          </div>
+          <p id="audio-status" class="audio-status" role="status" hidden></p>
+        </section>
+
+        <aside id="support-panel" class="support" aria-labelledby="quiz-title" hidden>
+          <div class="support-heading">
+            <h2 id="quiz-title" tabindex="-1">听力题 <span id="quiz-badge" class="quiz-badge"></span></h2>
+            <button id="support-close" class="text-button" type="button">收起</button>
+          </div>
+          <div id="quiz-panel"><div id="quiz-content" class="quiz-content"></div></div>
+          <details id="vocab-panel" class="vocab-panel">
+            <summary>重点词组</summary>
+            <div id="vocab-list" class="vocab-list"></div>
+          </details>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <main id="exam-view" class="exam-view" aria-label="四级听力模拟考试" hidden>
+    <section id="exam-intro" class="exam-masthead">
+      <div>
+        <p class="exam-eyebrow" lang="en">Part II · Listening Comprehension</p>
+        <h2 id="exam-title">四级听力模拟考试</h2>
+        <p class="exam-intro-meta"><span id="exam-paper-label"></span> · <span id="exam-question-total">25 道选择题</span> · <span id="exam-duration-label"></span></p>
+      </div>
+      <div class="exam-start-area">
+        <button id="exam-start" class="exam-primary" type="button">开始考试</button>
+        <p>录音从考前说明开始，按原速连续播放。</p>
+      </div>
+    </section>
+
+    <p id="exam-error" class="exam-error" role="status" hidden></p>
+
+    <section id="exam-prep" class="exam-prep" aria-labelledby="exam-prep-title">
+      <h3 id="exam-prep-title">考前说明</h3>
+      <p>请先调好音量。听录音时，在答题区选择 A、B、C 或 D。录音只播放一遍，结束后自动交卷。</p>
+      <details class="exam-directions" open>
+        <summary>录音开头的英文说明与中文对照</summary>
+        <div id="exam-directions-text" class="exam-directions-text"></div>
+      </details>
+    </section>
+
+    <section id="exam-run" class="exam-run" aria-label="听力考试答题区" hidden>
+      <div class="exam-statusbar">
+        <div class="exam-status-content">
+          <div>
+            <h3 id="exam-stage" tabindex="-1" aria-live="polite">准备播放</h3>
+            <p id="exam-stage-detail"></p>
+          </div>
+          <div class="exam-time">
+            <span id="exam-time-text">0:00</span>
+            <progress id="exam-progress" max="1" value="0" aria-label="录音播放进度"></progress>
+          </div>
+        </div>
+        <div class="exam-status-actions">
+          <button id="exam-card-jump" class="control-button exam-card-link" type="button">答题卡</button>
+          <button id="exam-resume" class="control-button" type="button" hidden>继续播放</button>
+          <button id="exam-stop" class="control-button" type="button">结束本次考试</button>
+        </div>
+      </div>
+
+      <div class="exam-layout">
+        <aside id="exam-answer-card" class="exam-answer-card" aria-labelledby="exam-card-title">
+          <h3 id="exam-card-title" tabindex="-1">答题卡</h3>
+          <p id="exam-answer-count">已答 0 / 25 题</p>
+          <div id="exam-map" class="exam-map" aria-label="按题号定位"></div>
+        </aside>
+        <form id="exam-paper" class="exam-paper" aria-label="听力试卷"></form>
+      </div>
+    </section>
+
+    <section id="exam-results" class="exam-results" aria-label="考试结果" hidden>
+      <div class="exam-result-header">
+        <div>
+          <h3 id="exam-result-title" tabindex="-1">考试结果</h3>
+          <p id="exam-score" class="exam-score"></p>
+          <p id="exam-result-meta" class="exam-result-meta"></p>
+        </div>
+        <button id="exam-retake" class="exam-primary exam-retake" type="button">重新考试</button>
+      </div>
+      <div id="exam-review" class="exam-review"></div>
+    </section>
+
+  </main>
+
+  <dialog id="exam-confirm" class="exam-confirm" aria-labelledby="exam-confirm-title">
+    <form method="dialog">
+      <h3 id="exam-confirm-title">结束本次考试？</h3>
+      <p id="exam-confirm-copy">结束后会按目前的作答生成成绩。</p>
+      <div class="exam-confirm-actions">
+        <button class="control-button" type="submit" value="cancel" autofocus>继续考试</button>
+        <button class="exam-primary" type="submit" value="confirm">结束并交卷</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer class="player" aria-label="听力播放器" hidden>
+    <div class="player-inner">
+      <div class="player-transport">
+        <button id="play" type="button" class="play-button" aria-label="播放" title="播放或暂停（空格键）"><span class="play-icon" aria-hidden="true"></span><span id="play-label">播放</span></button>
+        <button id="prev-sentence" type="button" class="control-button">上一句</button>
+        <button id="next-sentence" type="button" class="control-button">下一句</button>
+      </div>
+      <div class="player-timeline">
+        <span id="current-time" class="player-time">0:00</span>
+        <div class="player-wave">
+          <canvas id="waveform" aria-hidden="true"></canvas>
+          <input id="seek" class="seek" aria-label="本段播放进度" type="range" min="0" max="1" step="0.05" value="0">
+        </div>
+        <span id="duration" class="player-time">0:00</span>
+      </div>
+      <div class="player-options">
+        <label class="speed"><span>语速</span><select id="playback-rate" aria-label="播放语速">
+          <option value="0.6">0.6×</option><option value="0.75">0.75×</option><option value="0.85" selected>0.85×</option><option value="1">1×</option><option value="1.15">1.15×</option>
+        </select></label>
+        <button id="loop" class="control-button loop-button" type="button" aria-pressed="false">单句循环</button>
+      </div>
+    </div>
+  </footer>
+
+  <audio id="audio" preload="metadata"></audio>
+  <audio id="exam-audio" preload="none" aria-hidden="true"></audio>
+  <noscript><p class="fatal">请在浏览器中启用 JavaScript 后重新打开此页面。</p></noscript>
+</body>
+</html>

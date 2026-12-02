@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>听力档案室 · 四级真题</title>
+  <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="packet-profile.css">
+  <link rel="stylesheet" href="paper-surface.css">
+  <script defer src="paper-handoff.js"></script>
+  <script defer src="catalog.js"></script>
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="cabinet-model.js"></script>
+  <script defer src="assets/cabinet-texture.js"></script>
+  <script defer src="folder-model.js"></script>
+  <script defer src="auto-rotation.js"></script>
+  <script defer src="cabinet-view.js"></script>
+  <script defer src="packet-view.js"></script>
+  <script defer src="packet-controller.js"></script>
+  <script defer src="home.js"></script>
+</head>
+<body>
+  <main class="room" aria-label="听力档案室">
+    <p id="shelf-help" class="sr-only">横向拖动可环绕柜体，向下拖动可俯视柜顶。将鼠标移到想看的部位后滚动滚轮即可就地缩放，手机可用双指缩放。键盘可用方向键旋转、加减键缩放、Home 键复位。柜体上的门、抽屉和档案盒需要双击，界面按钮单击即可。</p>
+    <div class="shelf-view" id="cabinet-stage">
+      <canvas id="cabinet-canvas" tabindex="0" aria-label="三维档案柜" aria-describedby="shelf-help"></canvas>
+    </div>
+    <p id="cabinet-status" class="sr-only" role="status">双击可开合上部玻璃门、中部抽屉和下部柜门。</p>
+    <div class="room-controls">
+      <button type="button" id="case-all" class="room-icon bulk-control" data-state="closed" aria-controls="cabinet-canvas" aria-label="打开全部柜门和抽屉"><span class="cabinet-glyph" aria-hidden="true"></span><span id="case-all-label">全开</span></button>
+      <button type="button" id="cabinet-auto-rotate" class="room-icon auto-rotation-toggle" aria-controls="cabinet-canvas" aria-label="柜体自动旋转" aria-pressed="true" title="柜体自动旋转"><span class="orbit-icon" aria-hidden="true"></span></button>
+      <button type="button" id="case-reset" class="room-icon" aria-label="恢复柜体默认视角和大小"><span class="reset-icon" aria-hidden="true"></span></button>
+      <details id="paper-fallback">
+        <summary class="room-icon" aria-label="打开取卷索引和柜门控制"><span class="index-icon" aria-hidden="true"></span></summary>
+        <aside class="paper-directory" aria-labelledby="paper-index-title">
+          <h2 id="paper-index-title">取卷索引</h2>
+          <div id="paper-index"></div>
+          <div class="cabinet-access">
+            <h3>柜门与抽屉</h3>
+            <div class="cabinet-part-grid" role="group" aria-label="开合柜门与抽屉">
+              <button type="button" data-part="upper-left">左玻璃门</button>
+              <button type="button" data-part="upper-right">右玻璃门</button>
+              <button type="button" data-part="drawer-left">左抽屉</button>
+              <button type="button" data-part="drawer-right">右抽屉</button>
+              <button type="button" data-part="lower-left">左下柜门</button>
+              <button type="button" data-part="lower-right">右下柜门</button>
+            </div>
+          </div>
+          <noscript>请启用 JavaScript 后重新打开试卷库。</noscript>
+        </aside>
+      </details>
+    </div>
+  </main>
+
+  <dialog id="opening" aria-labelledby="packet-name" aria-describedby="pull-hint">
+    <button type="button" class="detail-control" id="put-back" aria-label="放回书柜"><span class="close-icon" aria-hidden="true"></span></button>
+    <div class="stage">
+      <div class="packet" id="packet">
+        <div id="packet-object" class="packet-object" tabindex="0" role="group" aria-label="查看档案盒，方向键旋转，Home 键回正">
+          <div class="box-assembly">
+            <div class="box-inner-tray">
+              <div class="exam-sheet" aria-hidden="true"><small>College English Test · Band Four</small><strong>听力理解</strong><b id="sheet-date"></b><p>Section A　News Reports</p></div>
+            </div>
+            <div class="box-shell">
+              <div class="case-spine" aria-hidden="true"><span id="spine-year"></span><span id="spine-month"></span><b id="spine-set"></b></div><i class="case-top" aria-hidden="true"></i><i class="case-bottom" aria-hidden="true"></i>
+              <div class="box-rear" aria-hidden="true"></div>
+              <div class="box-front">
+                <div class="case-label">
+                  <h2>听力档案</h2>
+                  <p id="packet-name"></p>
+                  <p id="packet-topic"></p>
+                  <h3>材料目录</h3>
+                  <ol id="packet-contents"></ol>
+                  <p id="packet-stats"></p>
+                </div>
+                <span id="packet-code"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button type="button" id="tray-grip" aria-label="从右侧指槽向右拖出内盒。键盘按回车或空格抽卷。"></button>
+      </div>
+    </div>
+    <p id="pull-hint" class="sr-only" role="status">向右拖出内盒，松手展开试卷。</p>
+    <div class="packet-controls">
+      <button type="button" class="detail-control auto-rotation-toggle" id="packet-auto-rotate" aria-controls="packet-object" aria-label="档案盒自动旋转" aria-pressed="true" title="档案盒自动旋转"><span class="orbit-icon" aria-hidden="true"></span></button>
+      <button type="button" class="detail-control" id="packet-reset" aria-label="查看档案盒正面"><span class="front-icon" aria-hidden="true"></span></button>
+      <button type="button" class="detail-control" id="packet-flip" aria-label="查看档案盒背面"><span class="back-icon" aria-hidden="true"></span></button>
+    </div>
+  </dialog>
+</body>
+</html>
