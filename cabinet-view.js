@@ -175,18 +175,14 @@
       requestDraw();
     }
     const pockets=new Map();
-    // Start behind the visible glass, clear of the wooden stile and the open door's hinge.
     const spacing=window.CET_BOX_SIZE.thickness+.009;
-    // Keep both sets of a session behind the same door, clear of the centre stile.
+    // Put a normal inter-box gap on the door seam, between two complete sessions.
     const sessionsPerRow=window.CET_CATALOG.sessions.length;
     const onLeft=2*Math.ceil(sessionsPerRow/2);
     const pickSurface=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide});
     papers.forEach(paper=>{
       const bay=spec.clearances.upper.at(-1-paper.shelf);
-      const left=paper.slot<onLeft;
-      const count=left?onLeft:2*sessionsPerRow-onLeft;
-      const slot=left?paper.slot:paper.slot-onLeft;
-      const x=(left?bay.left:bay.right)/2+(slot-(count-1)/2)*spacing;
+      const x=(bay.left+bay.right)/2+(paper.slot-onLeft+.5)*spacing;
       const {group}=window.CET_BOX_MODEL.create(T,renderer,paper,window.CET_BOX_SIZE);
       group.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
       group.name='packet-'+paper.id;group.userData.paperId=paper.id;
