@@ -5,6 +5,7 @@
   const status = document.getElementById('cabinet-status');
   const buttons = new Map();
   const directory = document.getElementById('paper-fallback');
+  const directoryToggle = directory.querySelector('summary');
   const allButton = document.getElementById('case-all');
   const allLabel = document.getElementById('case-all-label');
   const autoRotateButton = document.getElementById('cabinet-auto-rotate');
@@ -48,7 +49,14 @@
   }
   directory.addEventListener('toggle', () => {
     clearTaps();
+    directoryToggle.title = directory.open ? '收起取卷索引' : '展开取卷索引';
     cabinet?.setRotationPaused('directory', directory.open);
+  });
+  directory.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !directory.open) return;
+    event.preventDefault();
+    directory.open = false;
+    directoryToggle.focus({ preventScroll: true });
   });
   window.addEventListener('blur', clearTaps);
 
@@ -63,7 +71,7 @@
     if (!paper) return;
     const button = buttons.get(id);
     const fromDirectory = directory.open;
-    const focusTarget = fromDirectory ? directory.querySelector('summary') : document.getElementById('cabinet-canvas');
+    const focusTarget = fromDirectory ? directoryToggle : document.getElementById('cabinet-canvas');
     directory.open = false;
     const open = (origin) => window.CET_PACKET.open(paper, focusTarget || button, origin || rect);
     if (cabinet) cabinet.take(id, open, {revealFront:fromDirectory,prepare:()=>window.CET_PACKET.prepare?.(paper)});
