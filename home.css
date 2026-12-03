@@ -2,7 +2,7 @@
   color-scheme: light;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", sans-serif;
   color: #171717;
-  background: #fff;
+  background: #f7f3e8;
   --mono: "SFMono-Regular", Consolas, monospace;
   --line: #dedede;
 }
@@ -25,12 +25,17 @@ h2,h3,p { margin: 0; }
 .room { position: relative; width: 100%; height: 100vh; height: 100dvh; }
 .shelf-view {
   position:absolute; inset:0; overflow:hidden;
-  background:
-    radial-gradient(ellipse at 22% 18%,#fbfbf9 0,transparent 57%),
-    radial-gradient(ellipse at 93% 62%,#d3d6d5 0,transparent 58%),
-    linear-gradient(150deg,#ebebea,#e1e3e2 70%,#d2d5d4);
+  background: linear-gradient(180deg,#f7f3e8 0%,#eee9dc 74%,#dbcab0 74%,#ece2d0);
 }
-#cabinet-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.shelf-view::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(95deg,#4a6e48 79%,#65805e);
+  clip-path: polygon(79% 0,100% 0,100% 89%,79% 74%);
+}
+#cabinet-canvas { position: relative; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #cabinet-canvas:active,#cabinet-canvas.turning { cursor: grabbing; }
 #cabinet-canvas:focus-visible { outline: 2px solid #555; outline-offset: -5px; }
 #cabinet-canvas.unavailable { visibility: hidden; }

@@ -80,18 +80,9 @@
     blur.addColorStop(0,'rgba(32,28,23,.62)');blur.addColorStop(.46,'rgba(48,40,33,.3)');blur.addColorStop(1,'rgba(45,43,41,0)');
     gc.fillStyle=blur;gc.fillRect(0,0,128,128);
     const floorY=-height/2;
-    const floorCanvas=document.createElement('canvas');floorCanvas.width=floorCanvas.height=256;
-    const floorPaint=floorCanvas.getContext('2d');
-    const wash=floorPaint.createRadialGradient(119,130,4,128,128,126);
-    wash.addColorStop(0,'rgba(215,217,216,.99)');
-    wash.addColorStop(.53,'rgba(224,226,224,.88)');
-    wash.addColorStop(.85,'rgba(229,231,229,.4)');
-    wash.addColorStop(1,'rgba(231,232,231,0)');
-    floorPaint.fillStyle=wash;floorPaint.fillRect(0,0,256,256);
-    const groundMap=new T.CanvasTexture(floorCanvas);groundMap.colorSpace=T.SRGBColorSpace;
-    const ground=new T.Mesh(new T.PlaneGeometry(18,18),new T.MeshBasicMaterial({map:groundMap,transparent:true,depthWrite:false,toneMapped:false}));
-    ground.rotation.x=-Math.PI/2;ground.position.y=floorY-.003;ground.renderOrder=-3;scene.add(ground);
-    const receiver=new T.Mesh(new T.PlaneGeometry(10,10),new T.ShadowMaterial({color:0x423e39,opacity:.48,depthWrite:false}));
+    const studio=window.CET_STUDIO.create(T,floorY);
+    scene.add(studio.room);
+    const receiver=new T.Mesh(new T.PlaneGeometry(10,10),new T.ShadowMaterial({color:0x524233,opacity:.48,depthWrite:false}));
     receiver.material.onBeforeCompile=shader=>{
       shader.vertexShader='varying vec2 vFloorPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFloorPosition=position.xy;');
       shader.fragmentShader='varying vec2 vFloorPosition;\n'+shader.fragmentShader.replace('#include <tonemapping_fragment>',
@@ -102,7 +93,10 @@
     contact.rotation.x=-Math.PI/2;contact.position.set(.015,floorY-.0005,-.015);contact.renderOrder=-1;scene.add(contact);
 
     function requestDraw() { if (!frame && enabled) frame=requestAnimationFrame(draw); }
-    controls.addEventListener('change',requestDraw);
+    controls.addEventListener('change',()=>{
+      studio.room.rotation.y=controls.getAzimuthalAngle();
+      requestDraw();
+    });
     const wood=new T.TextureLoader().load(window.CABINET_WOOD_TEXTURE_URL,requestDraw);
     wood.colorSpace=T.SRGBColorSpace;wood.wrapS=wood.wrapT=T.RepeatWrapping;
     wood.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
@@ -280,6 +274,7 @@
       const verticalFit=(halfHeight*Math.sin(frontPolar)+halfDepth*Math.cos(frontPolar))/tanVertical;
       const sideClearance=Math.hypot(halfWidth,halfDepth+Math.max(...spec.doors.map(d=>d.width)));
       homeRadius=Math.max(verticalFit+(halfDepth+halfHeight*Math.cos(frontPolar)),sideClearance/tanHorizontal+halfDepth)*1.12;
+      studio.fit(homeRadius,camera.aspect,tanVertical);
       controls.minDistance=controls.maxDistance=homeRadius;
       setOrbit(polar,azimuth);
       updateLens();
