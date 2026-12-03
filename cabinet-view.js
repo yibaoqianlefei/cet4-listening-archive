@@ -177,11 +177,12 @@
     const pockets=new Map();
     const thickness=window.CET_BOX_SIZE.thickness;
     const spacing=thickness+.007;
-    const hingeClearance=.012;
+    // Clear the closed glass door's wooden frame and keep a gap at its centre seam.
+    const leftInset=.059;
     const pickSurface=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide});
     papers.forEach(paper=>{
       const bay=spec.clearances.upper.at(-1-paper.shelf);
-      const x=bay.left+hingeClearance+thickness/2+paper.slot*spacing;
+      const x=bay.left+leftInset+thickness/2+paper.slot*spacing;
       const {group}=window.CET_BOX_MODEL.create(T,renderer,paper,window.CET_BOX_SIZE);
       group.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
       group.name='packet-'+paper.id;group.userData.paperId=paper.id;
