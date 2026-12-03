@@ -50,7 +50,6 @@
   directory.addEventListener('toggle', () => {
     clearTaps();
     directoryToggle.title = directory.open ? '收起取卷索引' : '展开取卷索引';
-    cabinet?.setRotationPaused('directory', directory.open);
   });
   directory.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !directory.open) return;
@@ -101,6 +100,7 @@
   try {
     cabinet = window.CET_CABINET_VIEW.create({
       canvas: document.getElementById('cabinet-canvas'), papers, autoRotateButton,
+      frameGuide: document.querySelector('.cabinet-frame'),
       onTake: takePaper,
       confirmTap, clearTaps,
       onAvailability: showSceneControls,

@@ -15,7 +15,7 @@
     return t*t*t*(10-15*t+6*t*t+endSpeed*(-4+7*t-3*t*t));
   }
 
-  function create({canvas,papers,autoRotateButton,onTake,onStatus,onPart,onAvailability,confirmTap,clearTaps}) {
+  function create({canvas,frameGuide,papers,autoRotateButton,onTake,onStatus,onPart,onAvailability,confirmTap,clearTaps}) {
     const T=window.THREE, spec=window.CET_CABINET_MODEL;
     if (!T || !spec) throw new Error('柜体模型未加载');
     const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
@@ -44,7 +44,6 @@
     const height=spec.dimensions.height;
     scene.add(model);model.position.y-=height/2;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-    const canvasParent=canvas.parentElement;
     let frame=0;
     let extraction=null;
     let stored=null;
@@ -54,7 +53,7 @@
     const touches=new Map();
     const framing=new T.Vector2();
     let enabled=true;
-    let viewWidth=0, viewHeight=0;
+    let canvasWidth=0, viewLeft=0, viewWidth=0, viewHeight=0;
     let hoverPointer=null, hoverCheckedAt=0;
     const autoRotation=window.CET_AUTO_ROTATION?.create({kind:'cabinet',button:autoRotateButton,element:canvas,step(seconds){
       setOrbit(controls.getPolarAngle(),controls.getAzimuthalAngle()+seconds*2.5*radians);
@@ -276,9 +275,13 @@
       camera.setViewOffset(viewWidth,viewHeight,-framing.x*viewWidth,-framing.y*viewHeight,viewWidth,viewHeight);
       requestDraw();
     }
+    function viewRect() {
+      const canvasRect=canvas.getBoundingClientRect();
+      return {left:canvasRect.left+viewLeft,top:canvasRect.top,width:viewWidth,height:viewHeight};
+    }
     function zoomAt(value,x,y,previousX=x,previousY=y) {
       if(!enabled || !controls.enabled || !viewWidth)return;
-      const rect=canvas.getBoundingClientRect();
+      const rect=viewRect();
       const zoom=clamp(value,.6,4);
       if(zoom===camera.zoom)return;
       const ratio=zoom/camera.zoom;
@@ -288,15 +291,21 @@
       camera.zoom=zoom;
       updateLens();
     }
-    function resize() {
-      const width=canvas.clientWidth, viewportHeight=canvas.clientHeight;
-      if(!width || !viewportHeight || (width===viewWidth && viewportHeight===viewHeight))return;
-      viewWidth=width;viewHeight=viewportHeight;
-      renderer.setSize(width,viewportHeight,false);
+    function fitViewport() {
+      const fullWidth=canvas.clientWidth, heightInPixels=canvas.clientHeight;
+      const width=frameGuide.getBoundingClientRect().width;
+      if(!fullWidth || !heightInPixels || !width)return;
+      const left=Math.max(0,fullWidth-width);
+      const canvasChanged=fullWidth!==canvasWidth || heightInPixels!==viewHeight;
+      if(!canvasChanged && width===viewWidth)return;
+      // The sidebar changes the visible viewport. Keep the drawing buffer at the window size.
+      if(canvasChanged)renderer.setSize(fullWidth,heightInPixels,false);
+      canvasWidth=fullWidth;viewLeft=left;viewWidth=width;viewHeight=heightInPixels;
+      renderer.setViewport(viewLeft,0,viewWidth,viewHeight);
       const polar=controls.getPolarAngle(), azimuth=controls.getAzimuthalAngle();
-      stopGlide();
-      camera.aspect=width/viewportHeight;
-      // Frame once per viewport using the closed cabinet and clearance for open doors at side views.
+      if(canvasChanged)stopGlide();
+      camera.aspect=viewWidth/viewHeight;
+      // Frame the visible viewport using the closed cabinet and clearance for open doors.
       // Azimuth, hinge positions and drawer travel never drive distance or field of view.
       const tanVertical=Math.tan(camera.fov*radians/2),tanHorizontal=tanVertical*camera.aspect;
       const halfHeight=height/2, halfWidth=spec.dimensions.width/2, halfDepth=spec.dimensions.depth/2;
@@ -307,10 +316,10 @@
       setOrbit(polar,azimuth);
       updateLens();
     }
-    new ResizeObserver(resize).observe(canvasParent);
+    new ResizeObserver(requestDraw).observe(frameGuide);
     function positionRect(item) {
       const {width,height,thickness}=window.CET_BOX_SIZE;
-      const screen=canvas.getBoundingClientRect();
+      const screen=viewRect();
       const points=[];
       for(const x of [-thickness/2,thickness/2])for(const y of [0,height])for(const z of [-width/2,width/2]){
         const p=item.group.localToWorld(new T.Vector3(x,y,z)).project(camera);
@@ -355,6 +364,7 @@
     }
     function draw(time) {
       frame=0;
+      fitViewport();
       let more=updateHover(time);
       // Recompute the light's depth map only for object motion. Orbiting reuses the last shadow.
       if(more || extraction || [...byId.values()].some(part=>part.value!==part.target))renderer.shadowMap.needsUpdate=true;
@@ -475,7 +485,8 @@
     }
     const ray=new T.Raycaster(),mouse=new T.Vector2();
     function target(event) {
-      const r=canvas.getBoundingClientRect();
+      const r=viewRect();
+      if(!r.width || event.clientX<r.left)return null;
       mouse.set((event.clientX-r.left)/r.width*2-1,1-(event.clientY-r.top)/r.height*2);
       camera.updateMatrixWorld();ray.setFromCamera(mouse,camera);
       const hit=ray.intersectObject(model,true).find(h=>{
@@ -616,10 +627,9 @@
       onStatus('立体视图暂时不可用，仍可从目录取卷。');
     });
     canvas.addEventListener('webglcontextrestored',()=>{enabled=true;frame=0;onAvailability(true);autoRotation?.setActive(true);requestDraw();});
-    resize();requestDraw();
+    fitViewport();requestDraw();
     autoRotation?.setActive(true);
-    return {reset,toggle,toggleAll,putBack,take:(id,fn,options)=>enabled?take(id,fn,options):fn(null),
-      setRotationPaused:(reason,paused)=>autoRotation?.setPaused(reason,paused)};
+    return {reset,toggle,toggleAll,putBack,take:(id,fn,options)=>enabled?take(id,fn,options):fn(null)};
   }
   window.CET_CABINET_VIEW={create};
 })();
