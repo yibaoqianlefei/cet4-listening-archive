@@ -119,9 +119,9 @@
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.font = '650 20px ' + sans;
-    ctx.fillText('大学英语四级听力真题', 256, 96);
+    ctx.fillText('大学英语' + paper.format.name + '听力真题', 256, 96);
     ctx.font = '900 58px ' + serif;
-    ctx.fillText('四级听力档案', 256, 170, 432);
+    ctx.fillText(paper.format.name + '听力档案', 256, 170, 432);
     ctx.font = '700 32px ' + sans;
     ctx.fillText(dateOf(paper), 256, 225, 434);
     ctx.font = '800 40px ' + sans;
@@ -152,7 +152,7 @@
       writeChoice(ctx, String(title), itemX + 27, y, cell - 36);
     }
     ctx.font = '650 15px Consolas, monospace';
-    ctx.fillText('CET-4  /  ' + (paper.id || ''), x, 650);
+    ctx.fillText('CET-' + paper.format.level + '  /  ' + paper.track, x, 650);
   }
 
   function printSpine(ctx, paper) {
@@ -160,6 +160,8 @@
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.font = '700 42px ' + sans;
+    ctx.fillText(paper.format.name, 80, 280);
     ctx.font = '600 43px ' + sans;
     ctx.fillText(session.slice(0, 4), 80, 374);
     ctx.font = '600 40px ' + sans;
@@ -173,7 +175,7 @@
     const x = 36, right = 348;
     ctx.fillStyle = '#242424';
     ctx.font = '600 12px Consolas, monospace';
-    ctx.fillText('COLLEGE ENGLISH TEST · BAND FOUR', x, 47, 312);
+    ctx.fillText('COLLEGE ENGLISH TEST · ' + paper.format.band.toUpperCase(), x, 47, 312);
     ctx.font = '800 39px ' + serif;
     ctx.fillText('听力理解', x, 104);
     ctx.font = '600 17px ' + sans;
@@ -187,9 +189,7 @@
     ctx.font = '16px ' + sans;
     ctx.fillText('Part II  Listening Comprehension', x, 193, 312);
     ctx.font = '650 14px ' + sans;
-    ctx.fillText('Section A  ·  News Reports', x, 226);
-    ctx.fillText('Section B  ·  Long Conversations', x, 253);
-    ctx.fillText('Section C  ·  Passages', x, 280);
+    paper.format.english.forEach((name,i) => ctx.fillText('Section ' + 'ABC'[i] + '  ·  ' + name, x, 226 + 27*i));
     ctx.strokeStyle = '#adaba4';
     ctx.beginPath();
     for (let y = 332; y <= 476; y += 24) {
@@ -499,5 +499,28 @@
   }
 
   // The sleeve opens toward -Z. Its printed face is +X and the base is y = 0.
-  window.CET_BOX_MODEL = Object.freeze({ create });
+  function createCollection(T,renderer) {
+    const group = new T.Group();
+    group.name = 'collection-box';
+    group.userData.collection = true;
+    const cloth = surface(T,renderer,192,192,null,[88,101,80]);
+    const rim = surface(T,renderer,96,64,null,[182,159,122]);
+    const lid = surface(T,renderer,640,448,(ctx)=>{
+      ctx.strokeStyle='#b9c1a5'; ctx.lineWidth=2; ctx.strokeRect(19,19,602,410);
+      ctx.fillStyle='#f3edd7'; ctx.fillRect(149,132,342,183);
+      ctx.strokeStyle='#6d735b'; ctx.strokeRect(156,139,328,169);
+      ctx.textAlign='center'; ctx.fillStyle='#30392d'; ctx.font='700 56px '+serif;
+      ctx.fillText('收藏档案',320,220);
+      ctx.font='25px '+sans; ctx.fillText('词汇　·　句子',320,273);
+    },[93,110,86]);
+    function slab(w,h,z,y,material) {
+      const mesh=new T.Mesh(new T.BoxGeometry(w,h,z),material);
+      mesh.position.y=y; mesh.castShadow=mesh.receiveShadow=true; group.add(mesh);
+    }
+    slab(.304,.031,.219,.0155,cloth);
+    slab(.302,.004,.217,.033,rim);
+    slab(.307,.009,.222,.0395,[cloth,cloth,lid,cloth,cloth,cloth]);
+    return group;
+  }
+  window.CET_BOX_MODEL = Object.freeze({ create, createCollection });
 })();

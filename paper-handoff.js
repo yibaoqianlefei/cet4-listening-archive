@@ -70,7 +70,7 @@
     }
     const print=document.createElement('div');
     print.className='paper-flight-fallback';
-    for (const [tag,text] of [['small','COLLEGE ENGLISH TEST · BAND FOUR'],['strong','听力理解'],['b',paper.label],['p','Part II　Listening Comprehension'],['p','Section A　News Reports']]) {
+    for (const [tag,text] of [['small','COLLEGE ENGLISH TEST · ' + paper.format.band.toUpperCase()],['strong','听力理解'],['b',paper.label],['p','Part II　Listening Comprehension'],['p','Section A　' + paper.format.english[0]]]) {
       const line=document.createElement(tag);line.textContent=text;print.append(line);
     }
     return print;

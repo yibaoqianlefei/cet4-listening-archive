@@ -126,6 +126,14 @@
 
     function rotate(nextPitch, nextYaw, immediate = false) {
       if (!active) return;
+      // Advance the rendered pose and its damping target together, so resuming
+      // on release doesn't snap a still-settling hand drag to its destination.
+      if (immediate === 'auto') {
+        yaw += nextYaw - targetYaw;
+        targetYaw = nextYaw;
+        placeCamera();
+        return;
+      }
       targetPitch = THREE.MathUtils.clamp(nextPitch, -pitchLimit, pitchLimit);
       targetYaw = nextYaw;
       if (!immediate) {
@@ -285,7 +293,7 @@
         faceImage: model.faceImage };
     }
 
-    function playOpen(reduced, onComplete, onUnavailable) {
+    function playOpen(reduced, onComplete, onUnavailable, onLift) {
       if (!active || !model.sheet || model.sheetCorners?.length !== 4 || !model.clearances || !model.deformSheet) return false;
       const clearances = model.clearances;
       const rest = model.sheet.position.clone();
@@ -330,6 +338,7 @@
         model.setPull(fraction);
         const releasedZ = rest.z - nudge * ease(elapsed, trayTime, settleTime);
         const lift = THREE.MathUtils.clamp((elapsed - settleTime) / (liftTime - settleTime), 0, 1);
+        if (lift > 0) onLift?.();
         const present = ease(elapsed, liftTime, duration);
         const advance = liftHeight * ease(lift, .24, 1);
         // Peel the upper-left corner from the stack. Keep the paper inside its clear planar footprint while peeling.

@@ -2,7 +2,7 @@
   'use strict';
 
   function rotationTime(time) {
-    const rampLength = .22;
+    const rampLength = .09;
     if (time >= rampLength) return time - rampLength / 2;
     const progress = time / rampLength;
     return rampLength * progress ** 3 * (1 - progress / 2);
@@ -52,7 +52,7 @@
       if (moving) {
         if (!frameId) {
           // A completed gesture delay can use the first frame to begin moving.
-          if (previous === null && resumeAt > 0) previous = performance.now();
+          if (previous === null) previous = performance.now();
           frameId = requestAnimationFrame(tick);
         }
       } else {
@@ -89,7 +89,7 @@
       refresh();
     }
 
-    function pauseFor(ms) {
+    function pauseFor(ms = 65) {
       const time = performance.now() + ms;
       if (time <= resumeAt) return;
       resumeAt = time;

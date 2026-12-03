@@ -35,8 +35,8 @@
     kind: 'packet', button: get('packet-auto-rotate'), element: packet,
     step(seconds) {
       if (!dialog.open || entry || leaving || rotation || drag) return;
-      yaw += seconds * 8;
-      showPose(true);
+      yaw += seconds * 2;
+      showPose('auto');
     },
   });
 
@@ -110,7 +110,6 @@
     face.classList.remove('turning');
     if (id === undefined) return;
     if (face.hasPointerCapture(id)) face.releasePointerCapture(id);
-    autoRotation?.pauseFor(400);
     autoRotation?.setPaused('gesture', false);
   }
 
@@ -125,7 +124,7 @@
 
   function setFacing(back) {
     if (drag || leaving) return;
-    autoRotation?.pauseFor(400);
+    autoRotation?.pauseFor();
     if (entry) {
       entry.backAfter = back;
       return;
@@ -146,14 +145,17 @@
       const saved = JSON.parse(localStorage.getItem(`${selected.storage}/v1`) || '{}');
       done = Object.values(saved.completed || {}).filter(Boolean).length;
     } catch { /* Offline practice also works when browser storage is disabled. */ }
-    write('packet-name', selected.label);
+    write('packet-name', selected.format.name + ' · ' + selected.label);
     write('spine-year', selected.session.slice(0,4));
     write('spine-month', Number(selected.session.slice(4))+'月');
     write('spine-set', selected.shortLabel);
     write('sheet-date', selected.label);
     write('packet-topic', selected.topic ?? '');
-    write('packet-code', `CET–4 / ${selected.id}`);
-    write('packet-stats', `8 段听力　25 道题${done ? `　已练 ${done} 段` : ''}`);
+    const sheet = face.querySelector('.exam-sheet');
+    sheet.querySelector('small').textContent = 'College English Test · ' + selected.format.band;
+    sheet.querySelector('p').textContent = 'Section A　' + selected.format.english[0];
+    write('packet-code', `CET–${selected.format.level} / ${selected.track}`);
+    write('packet-stats', `${selected.contents.length} 段听力　25 道题${done ? `　已练 ${done} 段` : ''}`);
     get('packet-contents')?.replaceChildren(...(selected.contents || []).map(title => {
       const item = document.createElement('li');
       item.textContent = typeof title === 'string' ? title : title.title;
@@ -297,14 +299,13 @@
       view ||= window.CET_PACKET_VIEW?.create(packet);
       view?.show(selected, boxSize);
     }
-    autoRotation?.pauseFor(600);
     autoRotation?.setActive(true);
     showPose(true);
     animateEntry(source);
     face.focus({ preventScroll: true });
   }
 
-  function fallbackPaper(length, signal, done) {
+  function fallbackPaper(length, signal, done, onLift) {
     const assembly = face.querySelector('.box-assembly');
     const sheet = assembly.querySelector('.exam-sheet');
     const from = fraction;
@@ -324,6 +325,7 @@
       const t = reduced.matches ? 1 : Math.min(1, (now - start) / 1070);
       const extract = lane(t, 0, .29);
       const lift = lane(t, .29, .59);
+      if (lift > 0) onLift();
       const present = lane(t, .59, 1);
       const travel = initialTravel + (fullTravel - initialTravel) * extract;
       const progress = from + (1 - from) * extract;
@@ -355,6 +357,13 @@
     const transition = new AbortController();
     handoff = transition;
     const { signal } = transition;
+    if (!fraction) window.CET_SOUND?.play('sleeve');
+    let paperLifted = false;
+    function onLift() {
+      if (paperLifted || signal.aborted) return;
+      paperLifted = true;
+      window.CET_SOUND?.play('sheet');
+    }
     const bridge = window.CET_PAPER_HANDOFF;
     try { bridge?.prepare?.(selected); } catch { /* Opening the sheet remains available if preloading fails. */ }
     say('正在从内盒抽出试卷。');
@@ -379,9 +388,9 @@
       } catch { navigate(); }
     }
     function useFallback() {
-      if (!signal.aborted) fallbackPaper(length, signal, showPaper);
+      if (!signal.aborted) fallbackPaper(length, signal, showPaper, onLift);
     }
-    if (!view?.playOpen(reduced.matches, showPaper, useFallback)) {
+    if (!view?.playOpen(reduced.matches, showPaper, useFallback, onLift)) {
       view?.clear();
       useFallback();
     }
@@ -393,7 +402,6 @@
     packet.classList.remove('dragging');
     if (old) {
       if (grip.hasPointerCapture(old.id)) grip.releasePointerCapture(old.id);
-      autoRotation?.pauseFor(400);
       autoRotation?.setPaused('gesture', false);
     }
     return old;
@@ -428,6 +436,7 @@
   }
 
   function putBack() {
+    window.CET_SOUND?.silence();
     if (dialog.open) dialog.close();
     reset();
   }
@@ -475,7 +484,7 @@
       default: return;
     }
     event.preventDefault();
-    autoRotation?.pauseFor(400);
+    autoRotation?.pauseFor();
     showPose();
   });
 
@@ -492,6 +501,10 @@
   grip.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
     setPull((event.clientX - drag.start) / drag.length, drag.length);
+    if (fraction > .035 && !drag.sounded) {
+      window.CET_SOUND?.play('sleeve');
+      drag.sounded = true;
+    }
     say(fraction >= threshold ? '内盒已拉到位，松开打开试卷。' : defaultHint);
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {

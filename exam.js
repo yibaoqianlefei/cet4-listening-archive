@@ -12,7 +12,8 @@
   const paper = find('exam-paper');
   const map = find('exam-map');
   const letters = ['A', 'B', 'C', 'D'];
-  const groupNames = { 'Section A': '短篇新闻', 'Section B': '长对话', 'Section C': '听力短文' };
+  const format = window.CET_PAPER.format;
+  const groupNames = Object.fromEntries(format.sections.map((name,i) => ['Section ' + 'ABC'[i], name]));
   const questions = lessons.flatMap((lesson) => lesson.questions);
   const spanByGroup = new Map();
   for (const lesson of lessons) {
@@ -26,18 +27,28 @@
   const lastStage = recording.ending ?? (isOriginalPaper ? 1423.42 : durationFallback - 3);
   const stages = [
     { start: 0, title: '考前说明', detail: '原录音开场与 Section A 答题说明' },
-    { start: lessons[0].start, title: 'Section A · 短篇新闻', detail: '第 1–7 题' },
-    { start: recording.stageB ?? (isOriginalPaper ? 432.61 : lessons[3].start), title: 'Section B · 长对话', detail: '第 8–15 题' },
-    { start: recording.stageC ?? (isOriginalPaper ? 840.04 : lessons[5].start), title: 'Section C · 听力短文', detail: '第 16–25 题' },
+    ...Array.from(spanByGroup, ([name, items]) => {
+      const fallback = lessons.find(lesson => lesson.group === name).start;
+      const starts = { 'Section B': recording.stageB ?? (isOriginalPaper ? 432.61 : fallback),
+        'Section C': recording.stageC ?? (isOriginalPaper ? 840.04 : fallback) };
+      return { start: starts[name] ?? fallback, title: name + ' · ' + groupNames[name],
+        detail: `第 ${items[0].n}–${items.at(-1).n} 题` };
+    }),
     { start: lastStage, title: '听力结束提示', detail: '录音播完后自动交卷' }
   ];
-  const directions = recording.opening ?? [
+  const directions = recording.opening ?? (format.level === 6 ? [
+    ['College English Test, Band Six. Part Two. Listening Comprehension. Section A. Directions.', '大学英语六级考试。第二部分，听力理解。A 节，答题说明。'],
+    ['In this section, you will hear two long conversations. At the end of each conversation, you will hear four questions.', '本节有两篇长对话，每篇结束后将听到四个问题。'],
+    ['Both the conversation and the questions will be spoken only once.', '对话和问题均只播放一遍。'],
+    ['After you hear a question, you must choose the best answer from the four choices marked A, B, C and D. Then mark the corresponding letter on Answer Sheet 1 with a single line through the centre.', '听完问题，从四个选项中选出最佳答案，在答题卡 1 的对应字母中间划一条横线。'],
+    ['Conversation One.', '第一篇长对话。']
+  ] : [
     ['College English Test, Band Four. Part Two. Listening Comprehension. Section A. Directions.', '大学英语四级考试。第二部分，听力理解。A 节，答题说明。'],
     ['In this section, you will hear three news reports. At the end of each news report, you will hear two or three questions.', '本节有三篇短篇新闻。每篇新闻结束后，你将听到两到三个问题。'],
     ['Both the news report and the questions will be spoken only once.', '新闻和问题均只播放一遍。'],
     ['After you hear a question, you must choose the best answer from the four choices marked A, B, C and D. Then mark the corresponding letter on Answer Sheet 1 with a single line through the centre.', '听到问题后，请从 A、B、C、D 四个选项中选出最佳答案，并在答题卡 1 上用一条横线划过相应的字母。'],
     ['News Report One.', '第一篇新闻。']
-  ];
+  ]);
 
   const resultKey = window.CET_PAPER.storage + '/latest-exam';
   let lastResult = null;

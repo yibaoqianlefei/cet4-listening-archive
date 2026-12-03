@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const { sessions, papers } = window.CET_CATALOG;
+  const { sessions, papers, formats } = window.CET_CATALOG;
   const index = document.getElementById('paper-index');
   const status = document.getElementById('cabinet-status');
   const buttons = new Map();
@@ -67,17 +67,17 @@
     directory.open = false;
     const open = (origin) => window.CET_PACKET.open(paper, focusTarget || button, origin || rect);
     if (cabinet) cabinet.take(id, open, {revealFront:fromDirectory,prepare:()=>window.CET_PACKET.prepare?.(paper)});
-    else open();
+    else { window.CET_SOUND?.play('carton'); open(); }
   }
 
-  for (const session of sessions) {
+  for (const format of formats) for (const session of sessions) {
     const group = node('section','paper-index-group');
-    group.append(node('h3','paper-index-date',session.year + ' 年 ' + session.month + ' 月'));
-    for (const paper of papers.filter((item) => item.session === session.id)) {
+    group.append(node('h3','paper-index-date',format.name + ' · ' + session.year + ' 年 ' + session.month + ' 月'));
+    for (const paper of papers.filter((item) => item.session === session.id && item.format === format)) {
       const button = node('button','paper-index-row');
       button.type = 'button';
       button.dataset.id = paper.id;
-      button.setAttribute('aria-label','取出 ' + paper.label);
+      button.setAttribute('aria-label','取出' + format.name + ' ' + paper.label);
       button.append(node('span','paper-title',paper.shortLabel),node('small','paper-meta',paper.topic));
       onButtonAction(button, () => takePaper(paper.id, button.getBoundingClientRect()));
       group.append(button);
@@ -86,10 +86,20 @@
     index.append(group);
   }
 
+  function openCollection() {
+    const returnTo = directory.open ? directory.querySelector('summary') : document.getElementById('cabinet-canvas');
+    directory.open=false;
+    clearTaps();
+    cabinet?.setRotationPaused('collection',true);
+    window.CET_COLLECTION.open(returnTo);
+  }
+  onButtonAction(document.getElementById('collection-index'),openCollection);
+  document.getElementById('collection').addEventListener('close',()=>cabinet?.setRotationPaused('collection',false));
+
   try {
     cabinet = window.CET_CABINET_VIEW.create({
       canvas: document.getElementById('cabinet-canvas'), papers, autoRotateButton,
-      onTake: takePaper,
+      onTake: takePaper, onCollection:openCollection,
       confirmTap, clearTaps,
       onAvailability: showSceneControls,
       onStatus: (text) => {status.textContent = text;},

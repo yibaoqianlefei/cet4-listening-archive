@@ -15,7 +15,7 @@
     return t*t*t*(10-15*t+6*t*t+endSpeed*(-4+7*t-3*t*t));
   }
 
-  function create({canvas,papers,autoRotateButton,onTake,onStatus,onPart,onAvailability,confirmTap,clearTaps}) {
+  function create({canvas,papers,autoRotateButton,onTake,onCollection,onStatus,onPart,onAvailability,confirmTap,clearTaps}) {
     const T=window.THREE, spec=window.CET_CABINET_MODEL;
     if (!T || !spec) throw new Error('柜体模型未加载');
     const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
@@ -57,7 +57,7 @@
     let viewWidth=0, viewHeight=0;
     let hoverPointer=null, hoverCheckedAt=0;
     const autoRotation=window.CET_AUTO_ROTATION?.create({kind:'cabinet',button:autoRotateButton,element:canvas,step(seconds){
-      setOrbit(controls.getPolarAngle(),controls.getAzimuthalAngle()+seconds*7*radians);
+      setOrbit(controls.getPolarAngle(),controls.getAzimuthalAngle()+seconds*2.5*radians);
       if(hoverPointer && performance.now()-hoverCheckedAt>=80)updatePointerHover(hoverPointer);
       requestDraw();
     }});
@@ -80,9 +80,7 @@
     blur.addColorStop(0,'rgba(32,28,23,.62)');blur.addColorStop(.46,'rgba(48,40,33,.3)');blur.addColorStop(1,'rgba(45,43,41,0)');
     gc.fillStyle=blur;gc.fillRect(0,0,128,128);
     const floorY=-height/2;
-    const studio=window.CET_STUDIO.create(T,floorY);
-    scene.add(studio.room);
-    const receiver=new T.Mesh(new T.PlaneGeometry(10,10),new T.ShadowMaterial({color:0x524233,opacity:.48,depthWrite:false}));
+    const receiver=new T.Mesh(new T.PlaneGeometry(10,10),new T.ShadowMaterial({color:0x27382a,opacity:.55,depthWrite:false}));
     receiver.material.onBeforeCompile=shader=>{
       shader.vertexShader='varying vec2 vFloorPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFloorPosition=position.xy;');
       shader.fragmentShader='varying vec2 vFloorPosition;\n'+shader.fragmentShader.replace('#include <tonemapping_fragment>',
@@ -93,10 +91,7 @@
     contact.rotation.x=-Math.PI/2;contact.position.set(.015,floorY-.0005,-.015);contact.renderOrder=-1;scene.add(contact);
 
     function requestDraw() { if (!frame && enabled) frame=requestAnimationFrame(draw); }
-    controls.addEventListener('change',()=>{
-      studio.room.rotation.y=controls.getAzimuthalAngle();
-      requestDraw();
-    });
+    controls.addEventListener('change',requestDraw);
     const wood=new T.TextureLoader().load(window.CABINET_WOOD_TEXTURE_URL,requestDraw);
     wood.colorSpace=T.SRGBColorSpace;wood.wrapS=wood.wrapT=T.RepeatWrapping;
     wood.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
@@ -153,11 +148,18 @@
     for (const item of spec.doors) {
       const node=objects.get(item.pivotUuid);
       node.userData.targetPart=item.id;
-      byId.set(item.id,{target:0,value:0,speed:0,acceleration:0,responseRate:6,apply:(v)=>interpolateDoor(item.motionTracks,v)});
+      byId.set(item.id,{target:0,value:0,speed:0,acceleration:0,responseRate:6,
+        shutCue:item.id.startsWith('upper')?'frameShut':'woodShut',unlatched:false,apply:(v)=>interpolateDoor(item.motionTracks,v)});
     }
     for (const item of spec.drawers) {
       const node=objects.get(item.uuid);node.userData.targetPart=item.id;
-      byId.set(item.id,{target:0,value:0,speed:0,acceleration:0,responseRate:5.4,apply(v){
+      if(item.id==='drawer-left') {
+        const box=window.CET_BOX_MODEL.createCollection(T,renderer), bay=item.interior;
+        box.position.set(bay.x,bay.bottom+.0005,(bay.backZ+bay.frontZ)/2);
+        node.add(box);
+      }
+      byId.set(item.id,{target:0,value:0,speed:0,acceleration:0,responseRate:5.4,
+        isDrawer:true,shutCue:'drawerShut',unlatched:false,apply(v){
         node.position.z=item.closedPosition[2]+v*item.travel;
         for(const rail of item.rails) objects.get(rail.uuid).position.z=rail.closedZ+rail.travelRatio*item.travel*v;
       }});
@@ -168,19 +170,23 @@
       if(!open && id.startsWith('upper'))setHover(null);
       part.updated=performance.now();
       part.target=next;
-      autoRotation?.setPaused('front-motion',true);
       onPart(id,open);
       if(announce)onStatus(names[id]+(open?'已打开。':'已合上。')+(open&&id.startsWith('upper')?'双击盒脊即可取卷。':''));
       requestDraw();
     }
     const pockets=new Map();
     // Start behind the visible glass, clear of the wooden stile and the open door's hinge.
-    const bay=spec.clearances.upper.at(-1);
-    const firstSpine=bay.left+.083;
     const spacing=window.CET_BOX_SIZE.thickness+.009;
+    // Keep both sets of a session behind the same door, clear of the centre stile.
+    const sessionsPerRow=window.CET_CATALOG.sessions.length;
+    const onLeft=2*Math.ceil(sessionsPerRow/2);
     const pickSurface=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide});
-    papers.forEach((paper,i)=>{
-      const x=firstSpine+i*spacing;
+    papers.forEach(paper=>{
+      const bay=spec.clearances.upper.at(-1-paper.shelf);
+      const left=paper.slot<onLeft;
+      const count=left?onLeft:2*sessionsPerRow-onLeft;
+      const slot=left?paper.slot:paper.slot-onLeft;
+      const x=(left?bay.left:bay.right)/2+(slot-(count-1)/2)*spacing;
       const {group}=window.CET_BOX_MODEL.create(T,renderer,paper,window.CET_BOX_SIZE);
       group.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
       group.name='packet-'+paper.id;group.userData.paperId=paper.id;
@@ -196,13 +202,31 @@
 
     let hovered=null;
     let hoverTime=0;
-    function setHover(id) {
+    let hoverSoundTimer=0;
+    let hoverSounded=false;
+    function setHover(id,fromMouse=false) {
       const next=pockets.has(id)?id:null;
-      if(hovered===next)return;
-      hovered=next;
-      renderer.shadowMap.needsUpdate=true;
-      hoverTime=performance.now();
-      requestDraw();
+      if(hovered!==next) {
+        clearTimeout(hoverSoundTimer);
+        hoverSoundTimer=0;hoverSounded=false;
+        hovered=next;
+        renderer.shadowMap.needsUpdate=true;
+        hoverTime=performance.now();
+        requestDraw();
+      }
+      // Passive raycasts keep the lift under a stationary pointer during orbit.
+      // Only real mouse movement can arm the short brush on the lifted carton.
+      if(fromMouse && next && !hoverSoundTimer && !hoverSounded) {
+        hoverSoundTimer=setTimeout(()=>{
+          hoverSoundTimer=0;
+          if(!enabled || drag || middleZoom || extraction || stored || !hoverPointer || document.hidden)return;
+          const door=byId.get(pockets.get(next).door);
+          if(door.target && door.value>.85 && target(hoverPointer)===next) {
+            window.CET_SOUND?.play('boxHover');
+            hoverSounded=true;
+          }
+        },85);
+      }
     }
     function updateHover(time) {
       const dt=Math.max(0,(time-hoverTime)/1000);
@@ -274,7 +298,6 @@
       const verticalFit=(halfHeight*Math.sin(frontPolar)+halfDepth*Math.cos(frontPolar))/tanVertical;
       const sideClearance=Math.hypot(halfWidth,halfDepth+Math.max(...spec.doors.map(d=>d.width)));
       homeRadius=Math.max(verticalFit+(halfDepth+halfHeight*Math.cos(frontPolar)),sideClearance/tanHorizontal+halfDepth)*1.12;
-      studio.fit(homeRadius,camera.aspect,tanVertical);
       controls.minDistance=controls.maxDistance=homeRadius;
       setOrbit(polar,azimuth);
       updateLens();
@@ -314,6 +337,15 @@
         part.acceleration=0;
       }
       part.apply(part.value);
+      // Separate the release and contact positions so a small reversal near
+      // the jamb cannot rattle the catch repeatedly.
+      if(!part.unlatched && part.value>.022) {
+        part.unlatched=true;
+        window.CET_SOUND?.play(part.isDrawer?'drawerRelease':'doorRelease');
+      } else if(part.unlatched && part.value<=.012) {
+        part.unlatched=false;
+        window.CET_SOUND?.play(part.shutCue);
+      }
       return part.value!==part.target || part.speed!==0 || part.acceleration!==0;
     }
     function draw(time) {
@@ -322,8 +354,12 @@
       // Recompute the light's depth map only for object motion. Orbiting reuses the last shadow.
       if(more || extraction || [...byId.values()].some(part=>part.value!==part.target))renderer.shadowMap.needsUpdate=true;
       let frontsMoving=false;
-      for(const part of byId.values()) if(advancePart(part,time))frontsMoving=true;
-      autoRotation?.setPaused('front-motion',frontsMoving);
+      let drawerSpeed=0;
+      for(const part of byId.values()) {
+        if(advancePart(part,time))frontsMoving=true;
+        if(part.isDrawer)drawerSpeed=Math.max(drawerSpeed,Math.abs(part.speed));
+      }
+      window.CET_SOUND?.drawerMotion(drawerSpeed);
       more=more||frontsMoving;
       if(extraction) {
         const job=extraction;
@@ -332,7 +368,10 @@
           const turn=reduced.matches?1:ease(clamp(elapsed/530,0,1));
           setOrbit(frontPolar+(job.polar-frontPolar)*(1-turn),job.azimuth*(1-turn));
         }
-        if(job.departed===null && byId.get(job.item.door).value>=.96) job.departed=time;
+        if(job.departed===null && byId.get(job.item.door).value>=.96) {
+          job.departed=time;
+          window.CET_SOUND?.play('carton');
+        }
         const travel=job.departed===null?0:Math.max(0,time-job.departed);
         const t=reduced.matches?1:clamp(travel/1440,0,1);
         // Slide straight until the rear of the case clears the front rail, then turn its cover to the reader.
@@ -369,7 +408,7 @@
     }
     function reset() {
       if(extraction || stored)return;
-      autoRotation?.pauseFor(400);
+      autoRotation?.pauseFor();
       stopGlide();
       framing.set(0,0);camera.zoom=1;
       setOrbit(frontPolar,0);
@@ -400,7 +439,6 @@
       renderer.shadowMap.needsUpdate=true;
       item.lift=0;item.liftSpeed=0;item.hitArea.position.y=window.CET_BOX_SIZE.height/2;item.hitArea.scale.y=1;
       clearTaps();
-      autoRotation?.pauseFor(400);
       autoRotation?.setPaused('detail',false);
       onStatus('档案盒已归位。双击盒脊可再次取卷。');requestDraw();
     }
@@ -420,6 +458,7 @@
         for(let obj=h.object;obj;obj=obj.parent){if(!obj.visible)return false;}return true;
       });
       for(let o=hit?.object;o;o=o.parent) {
+        if(o.userData.collection && byId.get('drawer-left').value>.35)return 'collection';
         const part=o.userData.targetPart || o.userData.archiveMovingId;
         if(part && byId.has(part))return part;
         if(o.userData.paperId)return o.userData.paperId;
@@ -428,14 +467,13 @@
     }
     function releaseRotationGesture() {
       if(touches.size || drag || middleZoom)return;
-      autoRotation?.pauseFor(400);
       autoRotation?.setPaused('gesture',false);
     }
-    function updatePointerHover(position) {
+    function updatePointerHover(position,fromMouse=false) {
       hoverCheckedAt=performance.now();
       const hit=target(position);
       canvas.style.cursor=hit?'pointer':'grab';
-      setHover(hit);
+      setHover(hit,fromMouse);
     }
     canvas.addEventListener('pointerdown',e=>{
       if(enabled&&!extraction&&!stored&&(e.pointerType==='touch'||e.button===0||e.button===1))autoRotation?.setPaused('gesture',true);
@@ -477,7 +515,7 @@
       if(!drag) {
         if(e.pointerType!=='mouse'||extraction||stored)return;
         hoverPointer={clientX:e.clientX,clientY:e.clientY};
-        updatePointerHover(hoverPointer);
+        updatePointerHover(hoverPointer,true);
         return;
       }
       if(e.pointerId!==drag.id)return;
@@ -503,6 +541,7 @@
          Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>=tap.tolerance){clearTaps();return;}
       if(!confirmTap('scene/'+hit,e))return;
       if(byId.has(hit))toggle(hit);
+      else if(hit==='collection')onCollection();
       else if(pockets.has(hit))onTake(hit);
     });
     for(const event of ['lostpointercapture','pointercancel'])canvas.addEventListener(event,e=>{
@@ -518,7 +557,7 @@
     canvas.addEventListener('wheel',e=>{
       if(!enabled || !controls.enabled || drag || middleZoom)return;
       e.preventDefault();
-      autoRotation?.pauseFor(400);
+      autoRotation?.pauseFor();
       clearTaps();stopGlide();
       if(hovered && target(e)!==hovered)setHover(null);
       const unit=e.deltaMode===1?16:e.deltaMode===2?100:1;
@@ -527,7 +566,7 @@
     },{passive:false});
     canvas.addEventListener('keydown',e=>{
       if(extraction || stored || e.ctrlKey || e.metaKey || e.altKey)return;
-      if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','Home'].includes(e.key))autoRotation?.pauseFor(400);
+      if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','Home'].includes(e.key))autoRotation?.pauseFor();
       clearTaps();
       setHover(null);
       let polar=controls.getPolarAngle(),azimuth=controls.getAzimuthalAngle();
@@ -545,6 +584,8 @@
     });
     canvas.addEventListener('webglcontextlost',e=>{
       e.preventDefault();enabled=false;
+      setHover(null);
+      window.CET_SOUND?.silence();
       autoRotation?.setActive(false);
       onAvailability(false);
       const job=extraction;putBack();

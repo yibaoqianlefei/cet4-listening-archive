@@ -133,6 +133,19 @@ h1, h2, h3, p, ul { margin: 0; }
   scroll-margin-block: 108px 120px;
 }
 .sentence:hover { background: #f7f7f7; }
+.favorite-line,.vocab-entry { position:relative; }
+.favorite-mark {
+  position:absolute; top:4px; right:2px; display:grid; place-items:center;
+  width:32px; height:32px; padding:0; border:0; border-radius:4px;
+  color:#686868; background:transparent; font:20px/1 sans-serif; cursor:pointer;
+}
+.favorite-mark:hover,.favorite-mark:focus-visible { background:#0000000a; color:#151515; }
+.favorite-mark[aria-pressed="true"] { color:#333; }
+.favorite-line .sentence-zh,.study-layout[data-mode="english"] .favorite-line .sentence-en,
+.vocab-entry .vocab-en { padding-right:36px; }
+@media (max-width:660px) {
+  .favorite-line .sentence-en { padding-right:36px; }
+}
 .sentence[aria-current="true"] { background: #ededed; box-shadow: inset 3px 0 var(--ink); }
 .sentence:focus-visible { outline-offset: -3px; position: relative; z-index: 1; }
 .sentence-time,.sentence-en,.sentence-zh { min-width: 0; padding-block: 12px 13px; }

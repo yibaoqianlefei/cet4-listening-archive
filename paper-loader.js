@@ -18,12 +18,16 @@
       return;
     }
     window.CET_PAPER = paper;
-    document.title = '四级听力精听 · ' + paper.label;
+    const heading = paper.format.name + '听力';
+    document.title = heading + '精听 · ' + paper.label;
+    document.querySelector('.brand h1').textContent = heading;
+    get('exam-title').textContent = heading + '模拟考试';
+    get('exam-view').setAttribute('aria-labelledby','exam-title');
     get('paper-label').textContent = paper.label;
     get('exam-paper-label').textContent = paper.label;
     try {
       for (const file of paper.files) await addScript(file);
-      if (!Array.isArray(window.CET_LISTENING) || window.CET_LISTENING.length !== 8) {
+      if (!Array.isArray(window.CET_LISTENING) || window.CET_LISTENING.length !== paper.contents.length) {
         throw new Error('听力内容不完整');
       }
       get('audio').src = paper.audio;

@@ -47,7 +47,7 @@
   let lastRecordedSecond = -1;
   let waveResolution = { width: 0, height: 0, ratio: 1 };
 
-  const groupLabels = { 'Section A': '短篇新闻', 'Section B': '长对话', 'Section C': '听力短文' };
+  const groupLabels = window.CET_PAPER.format.sections;
   const letters = ['A', 'B', 'C', 'D'];
   const make = (tag, className, content) => {
     const el = document.createElement(tag);
@@ -80,7 +80,7 @@
     for (const item of lessons) {
       if (!groups.has(item.group)) {
         const group = make('div', 'lesson-group');
-        group.append(make('h3', 'lesson-group-title', `${item.group} · ${groupLabels[item.group]}`));
+        group.append(make('h3', 'lesson-group-title', `${item.group} · ${groupLabels['ABC'.indexOf(item.group.slice(-1))]}`));
         groups.set(item.group, group);
       }
       const selected = item.id === lesson.id;
@@ -122,15 +122,26 @@
     });
     const split = lesson.sentences.length;
     const divider = make('h3', 'question-divider', '听力问题');
-    view.transcript.replaceChildren(...rows.slice(0, split), divider, ...rows.slice(split));
+    const marked = rows.map((button,index) => {
+      const line = make('div','favorite-line');
+      line.append(button, favoriteButton('sentence', cues[index], index));
+      return line;
+    });
+    view.transcript.replaceChildren(...marked.slice(0, split), divider, ...marked.slice(split));
+  }
+
+  function favoriteButton(kind, entry, index) {
+    const item = { kind, index, paper:window.CET_PAPER.id, lesson:lesson.id, title:lesson.title, en:entry.en, zh:entry.zh };
+    if (kind === 'sentence') Object.assign(item,{start:entry.start,end:entry.end});
+    return window.CET_FAVORITES.makeButton(item,message => { find('favorite-feedback').textContent = message; });
   }
 
   function renderVocab() {
-    view.vocab.replaceChildren(...lesson.vocab.map((entry) => {
+    view.vocab.replaceChildren(...lesson.vocab.map((entry,index) => {
       const block = make('div', 'vocab-entry');
       const term = make('p', 'vocab-en', entry.en);
       term.lang = 'en';
-      block.append(term, make('p', 'vocab-zh', entry.zh));
+      block.append(term, make('p', 'vocab-zh', entry.zh), favoriteButton('word',entry,index));
       return block;
     }));
   }

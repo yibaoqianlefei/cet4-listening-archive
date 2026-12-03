@@ -2,7 +2,8 @@
   color-scheme: light;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", sans-serif;
   color: #171717;
-  background: #f7f3e8;
+  --moss: #4a6e48;
+  background: var(--moss);
   --mono: "SFMono-Regular", Consolas, monospace;
   --line: #dedede;
 }
@@ -25,15 +26,10 @@ h2,h3,p { margin: 0; }
 .room { position: relative; width: 100%; height: 100vh; height: 100dvh; }
 .shelf-view {
   position:absolute; inset:0; overflow:hidden;
-  background: linear-gradient(180deg,#f7f3e8 0%,#eee9dc 74%,#dbcab0 74%,#ece2d0);
-}
-.shelf-view::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(95deg,#4a6e48 79%,#65805e);
-  clip-path: polygon(79% 0,100% 0,100% 89%,79% 74%);
+  background:
+    radial-gradient(ellipse at 24% 18%, rgba(189,207,172,.15), transparent 69%),
+    radial-gradient(ellipse at 92% 85%, rgba(29,55,36,.18), transparent 66%),
+    var(--moss);
 }
 #cabinet-canvas { position: relative; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #cabinet-canvas:active,#cabinet-canvas.turning { cursor: grabbing; }
@@ -66,6 +62,8 @@ h2,h3,p { margin: 0; }
 }
 .room-icon:hover,.room-icon:focus-visible,#paper-fallback[open] .room-icon { background: #f1f1f1; color: #171717; }
 .room-icon:disabled { display: none; }
+.sound-toggle[hidden], .sound-toggle[aria-pressed="true"] .sound-mute,
+.sound-toggle[aria-pressed="false"] .sound-waves { display: none; }
 .orbit-icon {
   position: relative; display: block; width: 17px; height: 12px;
   border: 1px solid currentColor; border-radius: 50%;
