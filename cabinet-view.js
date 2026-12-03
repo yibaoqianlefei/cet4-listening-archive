@@ -175,20 +175,19 @@
       requestDraw();
     }
     const pockets=new Map();
-    const spacing=window.CET_BOX_SIZE.thickness+.009;
-    // Put a normal inter-box gap on the door seam, between two complete sessions.
-    const sessionsPerRow=window.CET_CATALOG.sessions.length;
-    const onLeft=2*Math.ceil(sessionsPerRow/2);
+    const thickness=window.CET_BOX_SIZE.thickness;
+    const spacing=thickness+.007;
+    const hingeClearance=.012;
     const pickSurface=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide});
     papers.forEach(paper=>{
       const bay=spec.clearances.upper.at(-1-paper.shelf);
-      const x=(bay.left+bay.right)/2+(paper.slot-onLeft+.5)*spacing;
+      const x=bay.left+hingeClearance+thickness/2+paper.slot*spacing;
       const {group}=window.CET_BOX_MODEL.create(T,renderer,paper,window.CET_BOX_SIZE);
       group.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
       group.name='packet-'+paper.id;group.userData.paperId=paper.id;
       const {width,height}=window.CET_BOX_SIZE;
       // Give the narrow spine a forgiving touch target between adjacent cases.
-      const hitArea=new T.Mesh(new T.PlaneGeometry(.048,height),pickSurface);
+      const hitArea=new T.Mesh(new T.PlaneGeometry(spacing-.001,height),pickSurface);
       hitArea.position.set(0,height/2,width/2+.0004);
       group.add(hitArea);
       group.position.set(x,bay.bottom+.0015,bay.frontZ-width/2-.019);
