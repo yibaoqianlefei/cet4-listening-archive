@@ -70,12 +70,14 @@
     }
     const print=document.createElement('div');
     print.className='paper-flight-fallback';
-    for (const [tag,text] of [['small','COLLEGE ENGLISH TEST · ' + paper.format.band.toUpperCase()],['strong','听力理解'],['b',paper.label],['p','Part II　Listening Comprehension'],['p','Section A　' + paper.format.english[0]]]) {
+    const labels=window.CET_CATALOG.lettering(paper);
+    const details=paper===window.CET_CATALOG.collection ? labels.sections : ['Part II　Listening Comprehension',labels.sections[0]];
+    for (const [tag,text] of [['small',labels.sheetHeader],['strong',labels.sheetTitle],['b',labels.sheetLabel],...details.map(line=>['p',line])]) {
       const line=document.createElement(tag);line.textContent=text;print.append(line);
     }
     return print;
   }
-  function start(paper,geometry,{signal,reducedMotion}) {
+  function start(paper,geometry,{signal,reducedMotion,targetRect}) {
     cancel();
     if(signal.aborted)return Promise.resolve();
     const dialog=document.getElementById('opening');
@@ -90,6 +92,7 @@
     layer.style.transform=project(startQuad,width,height);
     layer.style.opacity='0';
     dialog.append(layer);
+    if(targetRect)dialog.classList.add('collection-flight');
     // Fade printed ink as the physical sheet opens to the same cool-white stock as the reader.
     let raf=0;
     return new Promise(resolve=>{
@@ -101,7 +104,9 @@
       signal.addEventListener('abort',clean,{once:true});
       flight={cancel:clean};
       if(reducedMotion) {
-        Object.assign(layer.style,{inset:'0',width:'100%',height:'100%',opacity:'1',transform:'none'});
+        if(targetRect) layer.style.transform=project(rectCorners(targetRect),width,height);
+        else Object.assign(layer.style,{inset:'0',width:'100%',height:'100%',transform:'none'});
+        layer.style.opacity='1';
         art.style.opacity='0';
         raf=requestAnimationFrame(resolve);
         return;
@@ -113,7 +118,7 @@
         const t=clamp((now-began)/960);
         const mix=smooth((t-.035)/.965), W=innerWidth,H=innerHeight;
         const scale=Math.max((W+4)/width,(H+4)/height);
-        const dest=rectCorners({left:(W-width*scale)/2,top:(H-height*scale)/2,width:width*scale,height:height*scale});
+        const dest=rectCorners(targetRect || {left:(W-width*scale)/2,top:(H-height*scale)/2,width:width*scale,height:height*scale});
         const points=startQuad.map((p,i)=>({x:p.x+(dest[i].x-p.x)*mix,y:p.y+(dest[i].y-p.y)*mix}));
         layer.style.transform=project(points,width,height);
         layer.style.opacity=String(smooth(t/.12));
@@ -121,7 +126,7 @@
         if(t<1)raf=requestAnimationFrame(tick);
         else {
           // Match pixel size and texture phase exactly on both sides of the document swap.
-          Object.assign(layer.style,{inset:'0',width:'100%',height:'100%',transform:'none'});
+          if(!targetRect)Object.assign(layer.style,{inset:'0',width:'100%',height:'100%',transform:'none'});
           raf=requestAnimationFrame(resolve);
         }
       }

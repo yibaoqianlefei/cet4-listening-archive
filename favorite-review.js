@@ -98,7 +98,13 @@
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   window.addEventListener('pagehide',stop);
   window.addEventListener('storage',e=>{if(dialog.open && (!e.key||e.key.startsWith(window.CET_FAVORITES.prefix)))render();});
-  window.CET_COLLECTION={open(from){
+  window.CET_COLLECTION={measure(){
+    render();
+    dialog.classList.add('measuring');
+    const rect=dialog.getBoundingClientRect();
+    dialog.classList.remove('measuring');
+    return rect;
+  },open(from){
     if(dialog.open)return;
     opener=from;render();dialog.showModal();dialog.querySelector('[aria-selected="true"]').focus();
   }};

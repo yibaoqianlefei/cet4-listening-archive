@@ -15,7 +15,7 @@
     return t*t*t*(10-15*t+6*t*t+endSpeed*(-4+7*t-3*t*t));
   }
 
-  function create({canvas,papers,autoRotateButton,onTake,onCollection,onStatus,onPart,onAvailability,confirmTap,clearTaps}) {
+  function create({canvas,papers,autoRotateButton,onTake,onStatus,onPart,onAvailability,confirmTap,clearTaps}) {
     const T=window.THREE, spec=window.CET_CABINET_MODEL;
     if (!T || !spec) throw new Error('柜体模型未加载');
     const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
@@ -151,12 +151,21 @@
       byId.set(item.id,{target:0,value:0,speed:0,acceleration:0,responseRate:6,
         shutCue:item.id.startsWith('upper')?'frameShut':'woodShut',unlatched:false,apply:(v)=>interpolateDoor(item.motionTracks,v)});
     }
+    const collection=window.CET_CATALOG.collection;
+    let drawerBox;
     for (const item of spec.drawers) {
       const node=objects.get(item.uuid);node.userData.targetPart=item.id;
       if(item.id==='drawer-left') {
-        const box=window.CET_BOX_MODEL.createCollection(T,renderer), bay=item.interior;
-        box.position.set(bay.x,bay.bottom+.0005,(bay.backZ+bay.frontZ)/2);
-        node.add(box);
+        const size=window.CET_BOX_SIZE, bay=item.interior;
+        const {group}=window.CET_BOX_MODEL.create(T,renderer,collection,size);
+        group.name='collection-box';
+        group.rotation.z=Math.PI/2;
+        const center=new T.Vector3(bay.x,bay.bottom+.0005+size.thickness/2,(bay.backZ+bay.frontZ)/2);
+        group.position.copy(center);group.position.x+=size.height/2;
+        group.traverse(child=>{if(child.isMesh)child.castShadow=child.receiveShadow=true;});
+        node.add(group);
+        drawerBox={group,paper:collection,door:item.id,rest:group.position.clone(),flat:group.quaternion.clone(),
+          center,centerOffset:new T.Vector3(0,size.height/2,0),lift:0};
       }
       byId.set(item.id,{target:0,value:0,speed:0,acceleration:0,responseRate:5.4,
         isDrawer:true,shutCue:'drawerShut',unlatched:false,apply(v){
@@ -309,9 +318,9 @@
       }
       const xs=points.map(p=>p[0]), ys=points.map(p=>p[1]);
       const eye=camera.position.clone().sub(item.group.localToWorld(new T.Vector3(0,height/2,0)));
-      const angle=item.group.rotation.y+Math.PI/2-Math.atan2(eye.x,eye.z);
+      eye.applyQuaternion(item.group.getWorldQuaternion(qa).invert());
       return {left:Math.min(...xs),top:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys),
-        yaw:Math.atan2(Math.sin(angle),Math.cos(angle))/radians,pitch:-Math.atan2(eye.y,Math.hypot(eye.x,eye.z))/radians};
+        yaw:Math.atan2(eye.z,eye.x)/radians,pitch:-Math.atan2(eye.y,Math.hypot(eye.x,eye.z))/radians};
     }
     function advancePart(part,time) {
       if(part.value===part.target && part.speed===0 && part.acceleration===0)return false;
@@ -364,19 +373,35 @@
           const turn=reduced.matches?1:ease(clamp(elapsed/530,0,1));
           setOrbit(frontPolar+(job.polar-frontPolar)*(1-turn),job.azimuth*(1-turn));
         }
-        if(job.departed===null && byId.get(job.item.door).value>=.96) {
+        const fromDrawer=job.item===drawerBox;
+        if(job.departed===null && byId.get(job.item.door).value>=(fromDrawer ? .995 : .96)) {
           job.departed=time;
           window.CET_SOUND?.play('carton');
         }
         const travel=job.departed===null?0:Math.max(0,time-job.departed);
-        const t=reduced.matches?1:clamp(travel/1440,0,1);
+        const t=reduced.matches?1:clamp(travel/(fromDrawer?1850:1440),0,1);
         // Slide straight until the rear of the case clears the front rail, then turn its cover to the reader.
         const slide=carry(t,.32);
         const turn=carry(clamp((t-.53)/.47,0,1),.32);
         const item=job.item;
-        const finalLift=Math.max(.048,job.initialLift+.012);
-        item.group.position.set(item.rest.x*(1-.16*turn),item.rest.y+job.initialLift+(finalLift-job.initialLift)*turn,item.rest.z+.48*slide);
-        item.group.rotation.y=job.facing*turn;
+        if(fromDrawer) {
+          // First clear the cabinet overhang within the tray's spare depth.
+          // Lift the flat case above the drawer front before carrying it forward and upright.
+          const progress=(a,b)=>ease(clamp((t-a)/(b-a),0,1));
+          if(t>.55 && !job.upright) {
+            // The index's camera move has settled by the time the case turns.
+            job.upright=camera.quaternion.clone().multiply(qa.setFromAxisAngle(new T.Vector3(0,1,0),-Math.PI/2+30*radians));
+          }
+          if(job.upright)item.group.quaternion.slerpQuaternions(item.flat,job.upright,progress(.55,1));
+          const center=item.center;
+          item.group.position.set(center.x*(1-.16*progress(.62,1)),center.y+.163*progress(.16,.45)+.18*progress(.44,1),
+            center.z+.022*progress(0,.16)+.24*progress(.45,.91));
+          item.group.position.sub(va.copy(item.centerOffset).applyQuaternion(item.group.quaternion));
+        } else {
+          const finalLift=Math.max(.048,job.initialLift+.012);
+          item.group.position.set(item.rest.x*(1-.16*turn),item.rest.y+job.initialLift+(finalLift-job.initialLift)*turn,item.rest.z+.48*slide);
+          item.group.rotation.y=job.facing*turn;
+        }
         if(t>.76){
           scene.updateMatrixWorld(true);camera.updateMatrixWorld();
           const rect=positionRect(job.item);
@@ -412,7 +437,7 @@
     }
     function take(id,callback,{revealFront=false,prepare}={}) {
       if(extraction || stored) return;
-      const item=pockets.get(id);if(!item)return;
+      const item=id===collection.id?drawerBox:pockets.get(id);if(!item)return;
       autoRotation?.setPaused('detail',true);
       clearTaps();
       prepare?.();
@@ -431,9 +456,12 @@
       const item=stored||extraction?.item;
       if(!item)return;
       stored=null;extraction=null;controls.enabled=true;item.group.visible=true;item.group.position.copy(item.rest);
-      item.group.rotation.y=0;
+      if(item===drawerBox)item.group.quaternion.copy(item.flat);
+      else {
+        item.group.rotation.y=0;
+        item.lift=0;item.liftSpeed=0;item.hitArea.position.y=window.CET_BOX_SIZE.height/2;item.hitArea.scale.y=1;
+      }
       renderer.shadowMap.needsUpdate=true;
-      item.lift=0;item.liftSpeed=0;item.hitArea.position.y=window.CET_BOX_SIZE.height/2;item.hitArea.scale.y=1;
       clearTaps();
       autoRotation?.setPaused('detail',false);
       onStatus('档案盒已归位。双击盒脊可再次取卷。');requestDraw();
@@ -454,7 +482,7 @@
         for(let obj=h.object;obj;obj=obj.parent){if(!obj.visible)return false;}return true;
       });
       for(let o=hit?.object;o;o=o.parent) {
-        if(o.userData.collection && byId.get('drawer-left').value>.35)return 'collection';
+        if(o===drawerBox.group)return byId.get(drawerBox.door).value>.35?collection.id:drawerBox.door;
         const part=o.userData.targetPart || o.userData.archiveMovingId;
         if(part && byId.has(part))return part;
         if(o.userData.paperId)return o.userData.paperId;
@@ -537,8 +565,7 @@
          Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>=tap.tolerance){clearTaps();return;}
       if(!confirmTap('scene/'+hit,e))return;
       if(byId.has(hit))toggle(hit);
-      else if(hit==='collection')onCollection();
-      else if(pockets.has(hit))onTake(hit);
+      else if(hit===collection.id || pockets.has(hit))onTake(hit);
     });
     for(const event of ['lostpointercapture','pointercancel'])canvas.addEventListener(event,e=>{
       touches.delete(e.pointerId);

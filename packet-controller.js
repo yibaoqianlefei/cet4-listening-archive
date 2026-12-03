@@ -141,21 +141,28 @@
       if (element) element.textContent = value;
     }
     let done = 0;
+    const collection = selected === window.CET_CATALOG.collection;
+    const print = window.CET_CATALOG.lettering(selected);
     try {
-      const saved = JSON.parse(localStorage.getItem(`${selected.storage}/v1`) || '{}');
-      done = Object.values(saved.completed || {}).filter(Boolean).length;
+      if (!collection) {
+        const saved = JSON.parse(localStorage.getItem(`${selected.storage}/v1`) || '{}');
+        done = Object.values(saved.completed || {}).filter(Boolean).length;
+      }
     } catch { /* Offline practice also works when browser storage is disabled. */ }
-    write('packet-name', selected.format.name + ' · ' + selected.label);
-    write('spine-year', selected.session.slice(0,4));
-    write('spine-month', Number(selected.session.slice(4))+'月');
-    write('spine-set', selected.shortLabel);
-    write('sheet-date', selected.label);
+    write('packet-name', collection ? selected.label : selected.format.name + ' · ' + selected.label);
+    write('spine-year', collection ? print.spine[0] : print.spine[1]);
+    write('spine-month', print.spine[2]);
+    write('spine-set', print.spine[3]);
+    write('sheet-date', print.sheetLabel);
     write('packet-topic', selected.topic ?? '');
     const sheet = face.querySelector('.exam-sheet');
-    sheet.querySelector('small').textContent = 'College English Test · ' + selected.format.band;
-    sheet.querySelector('p').textContent = 'Section A　' + selected.format.english[0];
-    write('packet-code', `CET–${selected.format.level} / ${selected.track}`);
-    write('packet-stats', `${selected.contents.length} 段听力　25 道题${done ? `　已练 ${done} 段` : ''}`);
+    sheet.querySelector('small').textContent = print.sheetHeader;
+    sheet.querySelector('strong').textContent = print.sheetTitle;
+    sheet.querySelector('p').textContent = collection ? '' : print.sections[0];
+    face.querySelector('.case-label h2').textContent = collection ? print.imprint : '听力档案';
+    write('packet-code', print.code);
+    write('packet-stats', collection ? '' : `${selected.contents.length} 段听力　25 道题${done ? `　已练 ${done} 段` : ''}`);
+    grip.setAttribute('aria-label', collection ? '从右侧指槽向右拖出收藏内盒，或按回车、空格抽出收藏页。' : '从右侧指槽向右拖出内盒。键盘按回车或空格抽卷。');
     get('packet-contents')?.replaceChildren(...(selected.contents || []).map(title => {
       const item = document.createElement('li');
       item.textContent = typeof title === 'string' ? title : title.title;
@@ -366,23 +373,32 @@
     }
     const bridge = window.CET_PAPER_HANDOFF;
     try { bridge?.prepare?.(selected); } catch { /* Opening the sheet remains available if preloading fails. */ }
-    say('正在从内盒抽出试卷。');
-    const destination = `practice.html?paper=${encodeURIComponent(selected.id)}`;
+    const collection = selected === window.CET_CATALOG.collection;
+    say(collection ? '正在从内盒抽出收藏页。' : '正在从内盒抽出试卷。');
     let navigated = false;
     function navigate({ fromSheet = false } = {}) {
       if (navigated || signal.aborted || paper !== selected || !dialog.open) return;
       navigated = true;
+      if (collection) {
+        const from=opener;
+        dialog.close();
+        reset();
+        window.CET_COLLECTION.open(from);
+        return;
+      }
+      const destination = `practice.html?paper=${encodeURIComponent(selected.id)}`;
       window.location.assign(destination + (fromSheet ? '#from-sheet' : ''));
     }
     function showPaper(geometry) {
       if (signal.aborted) return;
-      say('试卷已打开，正在进入这套练习。');
+      say(collection ? '收藏页已展开。' : '试卷已打开，正在进入这套练习。');
       if (!bridge?.start) {
         navigate();
         return;
       }
       try {
-        const continuation = bridge.start(selected, geometry, { navigate, signal, reducedMotion: reduced.matches });
+        const targetRect = collection ? window.CET_COLLECTION.measure() : null;
+        const continuation = bridge.start(selected, geometry, { signal, reducedMotion: reduced.matches, targetRect });
         if (typeof continuation?.then === 'function') continuation.then(() => navigate({ fromSheet: true }), () => navigate());
         else if (continuation !== true) navigate();
       } catch { navigate(); }
@@ -422,7 +438,7 @@
     releaseDrag();
     stopRotation();
     view?.clear();
-    dialog.classList.remove('is-opening', 'can-pull');
+    dialog.classList.remove('is-opening', 'can-pull','collection-flight');
     document.body.classList.remove('viewing');
     if (flip) flip.disabled = false;
     if (resetView) resetView.disabled = false;
@@ -505,7 +521,7 @@
       window.CET_SOUND?.play('sleeve');
       drag.sounded = true;
     }
-    say(fraction >= threshold ? '内盒已拉到位，松开打开试卷。' : defaultHint);
+    say(fraction >= threshold ? '内盒已拉到位，松手展开。' : defaultHint);
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     grip.addEventListener(type, event => {

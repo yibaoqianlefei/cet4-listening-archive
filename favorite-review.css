@@ -4,6 +4,17 @@
   color:#252823; box-shadow:0 20px 70px #14241245;
 }
 #collection::backdrop { background:#15201570; backdrop-filter:blur(5px); }
+#collection.measuring { display:block; visibility:hidden; pointer-events:none; position:fixed; inset:0; margin:auto; height:fit-content; }
+#opening.collection-flight .stage { opacity:0; transition:opacity .65s ease .12s; }
+#opening.collection-flight::backdrop { animation:collection-backdrop-in .85s ease both; }
+@keyframes collection-backdrop-in {
+  from { background:rgb(23 23 21 / .72); backdrop-filter:blur(8px); }
+  to { background:#15201570; backdrop-filter:blur(5px); }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #collection[open] > * { animation:collection-ink-in .28s ease-out both; }
+  @keyframes collection-ink-in { from { opacity:0; } to { opacity:1; } }
+}
 .collection-head,.collection-tabs { display:flex;align-items:center; }
 .collection-head { justify-content:space-between;padding:20px 24px 12px; }
 .collection-head h2 { font-size:22px; }

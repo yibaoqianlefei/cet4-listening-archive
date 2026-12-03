@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const { sessions, papers, formats } = window.CET_CATALOG;
+  const { sessions, papers, formats, collection } = window.CET_CATALOG;
   const index = document.getElementById('paper-index');
   const status = document.getElementById('cabinet-status');
   const buttons = new Map();
@@ -59,7 +59,7 @@
     return element;
   }
   function takePaper(id, rect) {
-    const paper = papers.find((item) => item.id === id);
+    const paper = id===collection.id ? collection : papers.find((item) => item.id === id);
     if (!paper) return;
     const button = buttons.get(id);
     const fromDirectory = directory.open;
@@ -86,20 +86,14 @@
     index.append(group);
   }
 
-  function openCollection() {
-    const returnTo = directory.open ? directory.querySelector('summary') : document.getElementById('cabinet-canvas');
-    directory.open=false;
-    clearTaps();
-    cabinet?.setRotationPaused('collection',true);
-    window.CET_COLLECTION.open(returnTo);
-  }
-  onButtonAction(document.getElementById('collection-index'),openCollection);
-  document.getElementById('collection').addEventListener('close',()=>cabinet?.setRotationPaused('collection',false));
+  const collectionButton=document.getElementById('collection-index');
+  buttons.set(collection.id,collectionButton);
+  onButtonAction(collectionButton,()=>takePaper(collection.id,collectionButton.getBoundingClientRect()));
 
   try {
     cabinet = window.CET_CABINET_VIEW.create({
       canvas: document.getElementById('cabinet-canvas'), papers, autoRotateButton,
-      onTake: takePaper, onCollection:openCollection,
+      onTake: takePaper,
       confirmTap, clearTaps,
       onAvailability: showSceneControls,
       onStatus: (text) => {status.textContent = text;},
@@ -120,6 +114,11 @@
     button.setAttribute('aria-pressed','false');
     onButtonAction(button, () => cabinet?.toggle(button.dataset.part));
   }
-  document.getElementById('opening').addEventListener('close', () => cabinet?.putBack());
-  window.addEventListener('pageshow', (event) => { if (event.persisted) cabinet?.putBack(); });
+  const packetDialog=document.getElementById('opening'), reviewDialog=document.getElementById('collection');
+  function returnToDrawerOrShelf() {
+    if(!packetDialog.open && !reviewDialog.open) cabinet?.putBack();
+  }
+  packetDialog.addEventListener('close',returnToDrawerOrShelf);
+  reviewDialog.addEventListener('close',returnToDrawerOrShelf);
+  window.addEventListener('pageshow', (event) => { if (event.persisted) returnToDrawerOrShelf(); });
 })();

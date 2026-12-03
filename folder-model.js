@@ -6,11 +6,6 @@
   const serif = '"Songti SC", SimSun, serif';
   const stockTiles = new Map();
 
-  function dateOf(paper) {
-    const session = paper.session || String(paper.id || '').split('-')[0];
-    return session ? session.slice(0, 4) + ' 年 ' + Number(session.slice(4)) + ' 月' : '';
-  }
-
   function makeCanvas(width, height) {
     const image = document.createElement('canvas');
     image.width = width;
@@ -113,19 +108,19 @@
     ctx.fillText(text.slice(split), x, y + 7.5, width);
   }
 
-  function printCover(ctx, paper) {
+  function printCover(ctx, paper, print) {
     const x = 38, right = 450, top = 304, header = 36, row = 44;
     const cell = (right - x) / 2, end = top + header + 4 * row;
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.font = '650 20px ' + sans;
-    ctx.fillText('大学英语' + paper.format.name + '听力真题', 256, 96);
+    ctx.fillText(print.imprint, 256, 96);
     ctx.font = '900 58px ' + serif;
-    ctx.fillText(paper.format.name + '听力档案', 256, 170, 432);
+    ctx.fillText(print.title, 256, 170, 432);
     ctx.font = '700 32px ' + sans;
-    ctx.fillText(dateOf(paper), 256, 225, 434);
+    ctx.fillText(print.subtitle, 256, 225, 434);
     ctx.font = '800 40px ' + sans;
-    ctx.fillText(paper.shortLabel || '', 256, 275, 434);
+    ctx.fillText(print.edition, 256, 275, 434);
 
     ctx.lineWidth = 1.7;
     ctx.strokeStyle = ink;
@@ -152,34 +147,33 @@
       writeChoice(ctx, String(title), itemX + 27, y, cell - 36);
     }
     ctx.font = '650 15px Consolas, monospace';
-    ctx.fillText('CET-' + paper.format.level + '  /  ' + paper.track, x, 650);
+    ctx.fillText(print.code, x, 650);
   }
 
-  function printSpine(ctx, paper) {
-    const session = paper.session;
+  function printSpine(ctx, [level, year, month, edition]) {
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '700 42px ' + sans;
-    ctx.fillText(paper.format.name, 80, 280);
+    ctx.fillText(level, 80, 280);
     ctx.font = '600 43px ' + sans;
-    ctx.fillText(session.slice(0, 4), 80, 374);
+    ctx.fillText(year, 80, 374);
     ctx.font = '600 40px ' + sans;
-    ctx.fillText(Number(session.slice(4)) + '月', 80, 431);
+    ctx.fillText(month, 80, 431);
     ctx.fillRect(44, 483, 72, 2);
     ctx.font = '650 48px ' + sans;
-    Array.from(paper.shortLabel).forEach((character, index) => ctx.fillText(character, 80, 551 + index * 65));
+    Array.from(edition).forEach((character, index) => ctx.fillText(character, 80, 551 + index * 65));
   }
 
-  function printSheet(ctx, paper) {
+  function printSheet(ctx, print, isCollection) {
     const x = 36, right = 348;
     ctx.fillStyle = '#242424';
     ctx.font = '600 12px Consolas, monospace';
-    ctx.fillText('COLLEGE ENGLISH TEST · ' + paper.format.band.toUpperCase(), x, 47, 312);
+    ctx.fillText(print.sheetHeader, x, 47, 312);
     ctx.font = '800 39px ' + serif;
-    ctx.fillText('听力理解', x, 104);
+    ctx.fillText(print.sheetTitle, x, 104);
     ctx.font = '600 17px ' + sans;
-    ctx.fillText(paper.label || dateOf(paper), x, 142, 312);
+    ctx.fillText(print.sheetLabel, x, 142, 312);
     ctx.strokeStyle = '#57534e';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -187,9 +181,9 @@
     ctx.lineTo(right, 161);
     ctx.stroke();
     ctx.font = '16px ' + sans;
-    ctx.fillText('Part II  Listening Comprehension', x, 193, 312);
+    ctx.fillText(isCollection ? '材料目录' : 'Part II  Listening Comprehension', x, 193, 312);
     ctx.font = '650 14px ' + sans;
-    paper.format.english.forEach((name,i) => ctx.fillText('Section ' + 'ABC'[i] + '  ·  ' + name, x, 226 + 27*i));
+    print.sections.forEach((name,i) => ctx.fillText(name, x, 226 + 27*i));
     ctx.strokeStyle = '#adaba4';
     ctx.beginPath();
     for (let y = 332; y <= 476; y += 24) {
@@ -275,6 +269,7 @@
   function create(T, renderer, paper, dimensions, options = {}) {
     const { width, height, thickness } = dimensions;
     const detail = Boolean(options.detail);
+    const print = window.CET_CATALOG.lettering(paper);
     const halfDepth = width / 2;
     const halfThickness = thickness / 2;
     const wall = .00185;
@@ -328,12 +323,12 @@
     const fine = detail ? 2 : 1;
     const cover = surface(T, renderer, 512 * fine, 710 * fine, (ctx) => {
       ctx.scale(fine, fine);
-      printCover(ctx, paper);
+      printCover(ctx, paper, print);
     }, kraft);
     const outside = surface(T, renderer, 80, 160, null, kraft);
     const spine = surface(T, renderer, 160 * fine, 1220 * fine, (ctx) => {
       ctx.scale(fine, fine);
-      printSpine(ctx, paper);
+      printSpine(ctx, print.spine);
     }, kraft);
     spine.name = 'archive-spine-' + paper.id;
     const interior = surface(T, renderer, 96, 128, null, [111, 87, 60]);
@@ -415,7 +410,7 @@
     sheet.position.set(stackTop + .000045 + sheetThickness / 2, height / 2, sheetCenterZ);
     const printedPaper = detail ? surface(T, renderer, 576, 816, (ctx) => {
       ctx.scale(1.5, 1.5);
-      printSheet(ctx, paper);
+      printSheet(ctx, print, paper === window.CET_CATALOG.collection);
     }, copierPaper, true) : pageSurface;
     const deformable = [];
     function sheetFace(geometry, material) {
@@ -499,28 +494,5 @@
   }
 
   // The sleeve opens toward -Z. Its printed face is +X and the base is y = 0.
-  function createCollection(T,renderer) {
-    const group = new T.Group();
-    group.name = 'collection-box';
-    group.userData.collection = true;
-    const cloth = surface(T,renderer,192,192,null,[88,101,80]);
-    const rim = surface(T,renderer,96,64,null,[182,159,122]);
-    const lid = surface(T,renderer,640,448,(ctx)=>{
-      ctx.strokeStyle='#b9c1a5'; ctx.lineWidth=2; ctx.strokeRect(19,19,602,410);
-      ctx.fillStyle='#f3edd7'; ctx.fillRect(149,132,342,183);
-      ctx.strokeStyle='#6d735b'; ctx.strokeRect(156,139,328,169);
-      ctx.textAlign='center'; ctx.fillStyle='#30392d'; ctx.font='700 56px '+serif;
-      ctx.fillText('收藏档案',320,220);
-      ctx.font='25px '+sans; ctx.fillText('词汇　·　句子',320,273);
-    },[93,110,86]);
-    function slab(w,h,z,y,material) {
-      const mesh=new T.Mesh(new T.BoxGeometry(w,h,z),material);
-      mesh.position.y=y; mesh.castShadow=mesh.receiveShadow=true; group.add(mesh);
-    }
-    slab(.304,.031,.219,.0155,cloth);
-    slab(.302,.004,.217,.033,rim);
-    slab(.307,.009,.222,.0395,[cloth,cloth,lid,cloth,cloth,cloth]);
-    return group;
-  }
-  window.CET_BOX_MODEL = Object.freeze({ create, createCollection });
+  window.CET_BOX_MODEL = Object.freeze({ create });
 })();

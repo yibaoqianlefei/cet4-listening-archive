@@ -110,5 +110,21 @@
     };
   })));
 
-  window.CET_CATALOG = { sessions, papers, formats };
+  const collection = { id:'collection', label:'收藏档案', contents:['词汇','句子'] };
+  function lettering(item) {
+    if (item === collection) return {
+      imprint:'四六级听力', title:'收藏档案', subtitle:'词汇 · 句子', edition:'',
+      spine:['收藏','','','档案'], code:'个人收藏', sheetTitle:'收藏档案',
+      sheetLabel:'词汇 · 句子', sheetHeader:'LISTENING ARCHIVE', sections:['词汇','句子']
+    };
+    const year=item.session.slice(0,4), month=Number(item.session.slice(4))+'月';
+    return {
+      imprint:'大学英语'+item.format.name+'听力真题', title:item.format.name+'听力档案',
+      subtitle:year+' 年 '+Number(item.session.slice(4))+' 月', edition:item.shortLabel,
+      spine:[item.format.name,year,month,item.shortLabel], code:'CET-'+item.format.level+'  /  '+item.track,
+      sheetTitle:'听力理解', sheetLabel:item.label, sheetHeader:'COLLEGE ENGLISH TEST · '+item.format.band.toUpperCase(),
+      sections:item.format.english.map((name,i)=>'Section '+'ABC'[i]+'  ·  '+name)
+    };
+  }
+  window.CET_CATALOG = { sessions, papers, formats, collection, lettering };
 })();
