@@ -5,7 +5,6 @@
   --moss: #4a6e48;
   background: var(--moss);
   --mono: "SFMono-Regular", Consolas, monospace;
-  --line: #dedede;
 }
 * { box-sizing: border-box; }
 body { margin: 0; overflow: hidden; }
@@ -23,7 +22,13 @@ h2,h3,p { margin: 0; }
   white-space: nowrap;
 }
 
-.room { position: relative; width: 100%; height: 100vh; height: 100dvh; }
+.room {
+  --directory-width: min(290px,53vw);
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+}
 .shelf-view {
   position:absolute; inset:0; overflow:hidden;
   background:
@@ -31,6 +36,7 @@ h2,h3,p { margin: 0; }
     radial-gradient(ellipse at 92% 85%, rgba(29,55,36,.18), transparent 66%),
     var(--moss);
 }
+.room:has(#paper-fallback[open]) .shelf-view { left: var(--directory-width); }
 #cabinet-canvas { position: relative; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #cabinet-canvas:active,#cabinet-canvas.turning { cursor: grabbing; }
 #cabinet-canvas:focus-visible { outline: 2px solid #555; outline-offset: -5px; }
@@ -109,61 +115,73 @@ h2,h3,p { margin: 0; }
 #paper-fallback {
   --directory-top: max(15px,env(safe-area-inset-top));
   --directory-left: max(15px,env(safe-area-inset-left));
-  --directory-right: max(15px,env(safe-area-inset-right));
-  --directory-bottom: max(15px,env(safe-area-inset-bottom));
+  --directory-background: #344c36;
+  --directory-control: #415d42;
+  --directory-hover: #4b6949;
+  --directory-text: #e8e5d1;
+  --directory-muted: #cbd5bf;
+  --directory-outline: #b6c69a;
+  --directory-line: #647a60;
   position: absolute;
   z-index: 2;
-  top: var(--directory-top);
-  left: var(--directory-left);
+  inset: 0 auto 0 0;
+  width: var(--directory-width);
+  pointer-events: none;
 }
 .directory-toggle {
   position: relative;
   z-index: 1;
+  margin: var(--directory-top) 0 0 var(--directory-left);
   border-radius: 8px;
-  background: #f9faf7;
-  color: #363d35;
+  background: var(--directory-background);
+  color: var(--directory-text);
   box-shadow: 0 2px 8px #18241825;
+  pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
 }
 .directory-toggle .directory-chevron { transform: rotate(180deg); transform-origin: 15px 12px; }
 #paper-fallback[open] .directory-toggle {
   background: transparent;
-  color: #363d35;
   box-shadow: none;
 }
-#paper-fallback[open] .directory-toggle:is(:hover,:focus-visible) { background: #e9ede7; }
+#paper-fallback .directory-toggle:is(:hover,:focus-visible) {
+  background: var(--directory-hover);
+  color: var(--directory-text);
+}
+#paper-fallback :focus-visible { outline-color: var(--directory-outline); }
 #paper-fallback[open] .directory-chevron { transform: none; }
 .paper-directory {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  width: min(290px,calc(100vw - var(--directory-left) - var(--directory-right) - clamp(30px,12vw,56px)));
-  max-height: calc(100dvh - var(--directory-top) - var(--directory-bottom) - 56px);
   overflow: hidden;
-  border-radius: 8px;
-  background: #f9faf7;
-  box-shadow: 0 0 0 1px #1824181a, 0 12px 38px #18241838;
+  border-right: 1px solid var(--directory-line);
+  background: var(--directory-background);
+  color: var(--directory-text);
+  pointer-events: auto;
 }
 .paper-directory h2 {
   display: flex;
   align-items: center;
   flex: none;
-  min-height: 44px;
-  padding: 0 12px 0 48px;
-  border-bottom: 1px solid var(--line);
+  min-height: calc(var(--directory-top) + 53px);
+  padding: var(--directory-top) 10px 9px calc(var(--directory-left) + 51px);
+  border-bottom: 1px solid var(--directory-line);
   font-size: 15px;
   font-weight: 650;
 }
 .paper-directory-scroll {
   min-height: 0;
+  flex: 1;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 4px 14px 14px;
+  padding: 4px 14px max(14px,env(safe-area-inset-bottom)) var(--directory-left);
   scrollbar-width: thin;
+  scrollbar-color: var(--directory-outline) transparent;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .shelf-view { transition: left .24s ease-out; }
   #paper-fallback[open] .paper-directory { animation: directory-enter .24s ease-out; }
   @keyframes directory-enter {
     from { opacity: .45; transform: translateX(-8px); }
@@ -175,23 +193,34 @@ h2,h3,p { margin: 0; }
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 5px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--directory-line);
 }
-.paper-index-date { grid-column: 1 / -1; color: #494949; font-size: 13px; line-height: 1.5; font-weight: 650; }
+.paper-index-date { grid-column: 1 / -1; color: var(--directory-muted); font-size: 13px; line-height: 1.5; font-weight: 650; }
 .paper-index-row,.cabinet-part-grid button {
   min-height: 36px;
   padding: 6px 5px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--directory-line);
   border-radius: 4px;
-  background: #fff;
+  background: var(--directory-control);
   font-size: 14px;
 }
-.paper-index-row:hover,.paper-index-row:focus-visible,.cabinet-part-grid button:hover { border-color: #888; background: #f3f3f3; }
-.paper-index-row:focus-visible { outline-offset: 1px; }
+.paper-index-row:is(:hover,:focus-visible),.cabinet-part-grid button:is(:hover,:focus-visible) {
+  border-color: var(--directory-outline);
+  background: var(--directory-hover);
+}
+.paper-index-row:focus-visible,.cabinet-part-grid button:focus-visible { outline-offset: 1px; }
 .paper-title { font-weight: 650; white-space: nowrap; }
 .paper-meta { display: none; }
 .cabinet-access { margin-top: 11px; }
-.cabinet-access h3 { color: #474747; font-size: 13px; line-height: 1.5; }
+.cabinet-access h3 { color: var(--directory-muted); font-size: 13px; line-height: 1.5; }
 .cabinet-part-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; margin-top: 6px; }
-.cabinet-part-grid button[aria-pressed="true"] { border-color: #252525; background: #252525; color: #fff; }
+.cabinet-part-grid button[aria-pressed="true"] { border-color: var(--directory-outline); background: var(--directory-hover); }
 .room:has(#cabinet-canvas.unavailable) .cabinet-access { display: none; }
+@media (max-width: 520px) {
+  .room:has(#paper-fallback[open]) .room-controls {
+    display: grid;
+    grid-template-columns: repeat(2,auto);
+    justify-items: center;
+  }
+  .cabinet-part-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
