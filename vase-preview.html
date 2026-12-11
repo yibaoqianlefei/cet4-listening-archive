@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>白瓷扭褶花瓶</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; background:#ebe6dd; color:#28241e; font:14px/1.5 system-ui,sans-serif; }
+  main { position:relative; min-height:100vh; min-height:100dvh; }
+  canvas { display:block; width:100%; height:100vh; height:100dvh; cursor:grab; touch-action:none; }
+  canvas:active { cursor:grabbing; }
+  header { position:absolute; top:clamp(14px,4vw,42px); left:clamp(16px,5vw,62px); pointer-events:none; }
+  h1 { margin:0; font:500 clamp(23px,4vw,36px)/1.2 "Noto Serif SC", "Songti SC", serif; }
+  p { margin:8px 0 0; color:#605548; }
+  nav { position:absolute; bottom:max(18px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); display:flex; gap:8px; }
+  button { font:inherit; color:inherit; border:1px solid #a99a86; background:#fdfaf4; border-radius:8px; padding:8px 14px; white-space:nowrap; cursor:pointer; }
+  button:focus-visible, canvas:focus-visible { outline:2px solid #63533d; outline-offset:-2px; }
+  button[aria-pressed="true"] { background:#e2d3be; }
+</style>
+<main>
+  <canvas tabindex="0" aria-label="可旋转的白瓷花瓶和粉玫瑰三维模型"></canvas>
+  <header><h1>白瓷扭褶花瓶</h1><p>拖动旋转，滚轮缩放</p></header>
+  <nav aria-label="查看模型">
+    <button id="bouquet" aria-pressed="false" type="button">查看空瓶</button>
+    <button id="reset" type="button">复位</button>
+  </nav>
+</main>
+<script src="vendor/three.min.js"></script>
+<script src="vase-model.js"></script>
+<script>
+  const T=THREE, renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
+  renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
+  const scene=new T.Scene();scene.background=new T.Color(0xefebe4);scene.fog=new T.Fog(0xefebe4,2.5,8);
+  const camera=new T.PerspectiveCamera(34,1,.01,20);
+  const vase=CET_VASE_MODEL.create();scene.add(vase.scene);
+  const ground=new T.Mesh(new T.PlaneGeometry(30,30),new T.MeshStandardMaterial({color:0xdbd2c3,roughness:.92}));
+  ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;ground.position.y=-.0005;scene.add(ground);
+  scene.add(new T.HemisphereLight(0xf9f7f3,0xbcb3a3,1.36));
+  function light(x,y,z,color,power,shadow=false){
+    const lamp=new T.DirectionalLight(color,power);lamp.position.set(x,y,z);scene.add(lamp);
+    if(!shadow)return;
+    lamp.castShadow=true;lamp.shadow.mapSize.set(1536,1536);lamp.shadow.radius=2;
+    Object.assign(lamp.shadow.camera,{left:-.7,right:.7,top:.7,bottom:-.7,near:.06,far:4});
+    lamp.shadow.bias=-.00017;lamp.shadow.normalBias=.0006;
+  }
+  light(-1.1,1.24,.58,0xfff7ed,2.25,true);
+  light(.73,.84,-.57,0xe0edff,.84);
+  light(.68,.36,.63,0xf4f0ed,.32);
+  const canvas=renderer.domElement;
+  const initial={yaw:.22,pitch:.21,distance:1.06};
+  let {yaw,pitch,distance}=initial,drag=null;
+  function render(){
+    const w=canvas.clientWidth,h=canvas.clientHeight,aspect=w/h;
+    camera.aspect=aspect;camera.updateProjectionMatrix();
+    renderer.setSize(w,h,false);
+    const target=new T.Vector3(0,.225,0);
+    const adjustedDistance=distance*Math.max(1,.77/aspect);
+    camera.position.set(Math.sin(yaw)*Math.cos(pitch)*adjustedDistance,
+      Math.sin(pitch)*adjustedDistance,Math.cos(yaw)*Math.cos(pitch)*adjustedDistance).add(target);
+    camera.lookAt(target);
+    renderer.render(scene,camera);
+  }
+  new ResizeObserver(render).observe(canvas);
+  function move(dx,dy){
+    yaw-=dx*.007;pitch=T.MathUtils.clamp(pitch+dy*.006,-.05,1.24);render();
+  }
+  canvas.addEventListener('pointerdown',event=>{
+    if(!event.isPrimary || event.button!==0)return;
+    drag={x:event.clientX,y:event.clientY};canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove',event=>{
+    if(!drag || !event.isPrimary)return;
+    move(event.clientX-drag.x,event.clientY-drag.y);
+    drag={x:event.clientX,y:event.clientY};
+  });
+  canvas.addEventListener('lostpointercapture',()=>{drag=null;});
+  canvas.addEventListener('wheel',event=>{
+    event.preventDefault();distance=T.MathUtils.clamp(distance*Math.exp(event.deltaY*.001),.50,1.9);render();
+  },{passive:false});
+  canvas.addEventListener('keydown',event=>{
+    const direction={ArrowLeft:[25,0],ArrowRight:[-25,0],ArrowUp:[0,25],ArrowDown:[0,-25]}[event.key];
+    if(direction){event.preventDefault();move(...direction);}
+  });
+  document.querySelector('#bouquet').addEventListener('click',event=>{
+    vase.flowers.visible=!vase.flowers.visible;
+    event.currentTarget.setAttribute('aria-pressed',String(!vase.flowers.visible));
+    event.currentTarget.textContent=vase.flowers.visible?'查看空瓶':'放回花束';
+    renderer.shadowMap.needsUpdate=true;render();
+  });
+  document.querySelector('#reset').addEventListener('click',()=>{
+    ({yaw,pitch,distance}=initial);render();
+  });
+  render();
+</script>
+</html>

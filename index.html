@@ -17,9 +17,27 @@
   <script defer src="cabinet-model.js"></script>
   <script defer src="assets/cabinet-texture.js"></script>
   <script defer src="folder-model.js"></script>
-  <script defer src="auto-rotation.js"></script>
   <script defer src="assets/cabinet-foley.js"></script>
   <script defer src="interaction-sound.js"></script>
+  <script defer src="assets/bedroom-data.js"></script>
+  <script defer src="assets/room-surface-finishes.js"></script>
+  <script defer src="assets/wardrobe-model.js"></script>
+  <script defer src="assets/wardrobe-finishes.js"></script>
+  <script defer src="assets/study-desk-model.js"></script>
+  <script defer src="study-desk.js"></script>
+  <script defer src="assets/bedside-model.js"></script>
+  <script defer src="vase-model.js"></script>
+  <script defer src="bedside.js"></script>
+  <script defer src="room-drawers.js"></script>
+  <script defer src="wardrobe.js"></script>
+  <script defer src="room-walk.js"></script>
+  <script defer src="room-map.js"></script>
+  <script defer src="room-weather.js"></script>
+  <script defer src="desk-lamp-model.js"></script>
+  <script defer src="room-lamp.js"></script>
+  <script defer src="bedroom.js"></script>
+  <script defer src="object-inspector.js"></script>
+  <script defer src="artwork-view.js"></script>
   <script defer src="cabinet-view.js"></script>
   <script defer src="packet-view.js"></script>
   <script defer src="packet-controller.js"></script>
@@ -27,47 +45,63 @@
 </head>
 <body>
   <main class="room" aria-label="听力档案室">
-    <p id="shelf-help" class="sr-only">横向拖动可环绕柜体，向下拖动可俯视柜顶。将鼠标移到想看的部位后滚动滚轮即可就地缩放，手机可用双指缩放。键盘可用方向键旋转、加减键缩放、Home 键复位。柜体上的门、抽屉和档案盒需要双击，界面按钮单击即可。</p>
+    <p id="shelf-help" class="sr-only">拖动环顾卧室，方向键或 WASD 移动，按住 Ctrl 下蹲，空格跳跃，Home 键到书柜前。选择平面图上的书桌或床头柜，双击或连点两下抽面开合各层。双击书桌上的讲义进入近景，点击书页学习翻译，点击目录中的写作范文学习作文。双击衣柜移门或嵌拉手可滑开、合上。双击书柜门或抽屉开合，双击档案盒取出。双击床头画或花瓶可取下观察。点击右床头柜上的台灯或「台灯」按钮可切换台灯。双击门旁开关或吸顶灯可切换房间照明。滚轮或双指可缩放。</p>
     <div class="shelf-view" id="cabinet-stage">
-      <canvas id="cabinet-canvas" tabindex="0" aria-label="三维档案柜" aria-describedby="shelf-help"></canvas>
-      <div class="cabinet-frame" aria-hidden="true"></div>
+      <canvas id="cabinet-canvas" tabindex="0" aria-label="卧室与听力书柜" aria-describedby="shelf-help"></canvas>
     </div>
-    <p id="cabinet-status" class="sr-only" role="status">双击可开合上部玻璃门、中部抽屉和下部柜门。</p>
-    <details id="paper-fallback">
-      <summary class="room-icon directory-toggle" aria-label="取卷索引" aria-controls="paper-directory" title="展开取卷索引">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2"/>
-          <path d="M10 4v16"/>
-          <path class="directory-chevron" d="m16 9-3 3 3 3"/>
-        </svg>
-      </summary>
-      <aside id="paper-directory" class="paper-directory" aria-labelledby="paper-index-title">
-        <h2 id="paper-index-title">取卷索引</h2>
-        <div class="paper-directory-scroll">
-          <div id="paper-index"></div>
-          <button id="collection-index" class="paper-index-row" type="button">取出收藏档案盒</button>
-          <div class="cabinet-access">
-            <h3>柜门与抽屉</h3>
-            <div class="cabinet-part-grid" role="group" aria-label="开合柜门与抽屉">
-              <button type="button" data-part="upper-left">左玻璃门</button>
-              <button type="button" data-part="upper-right">右玻璃门</button>
-              <button type="button" data-part="drawer-left">左抽屉</button>
-              <button type="button" data-part="drawer-right">右抽屉</button>
-              <button type="button" data-part="lower-left">左下柜门</button>
-              <button type="button" data-part="lower-right">右下柜门</button>
-            </div>
-          </div>
-          <noscript>请启用 JavaScript 后重新打开试卷库。</noscript>
-        </div>
-      </aside>
+    <label id="room-weather" hidden>天气
+      <select aria-label="卧室天气">
+        <option value="sunny">晴天</option><option value="overcast">阴天</option>
+        <option value="rain">小雨</option><option value="mist">薄雾</option>
+        <option value="night">夜晚</option><option value="snow">雪天</option>
+      </select>
+    </label>
+    <div id="room-controls" hidden>
+      <button type="button" data-archive-sound aria-pressed="false" hidden>音效</button>
+      <button id="room-light-toggle" type="button" aria-pressed="false" title="双击开启吸顶灯">吸顶灯</button>
+      <button id="desk-lamp-toggle" type="button" aria-pressed="false" title="开启台灯">台灯</button>
+    </div>
+    <p id="room-loading" role="status">正在打开卧室…</p>
+    <nav class="review-entries" aria-label="四级专项复习">
+      <a href="translation.html">四级翻译急救练习</a>
+      <a href="writing.html">四级写作范文</a>
+    </nav>
+    <details id="room-map" open hidden>
+      <summary title="展开或收起平面图">卧室平面图<small aria-hidden="true">↑ 北</small><span aria-hidden="true">⌃</span></summary>
+      <svg role="group" aria-label="卧室平面导航。上方为北，圆点是你的位置，扇形是当前视野。选择家具可切换机位。"></svg>
     </details>
-    <div class="room-controls">
-      <button type="button" class="room-icon sound-toggle" data-archive-sound aria-label="交互音效" aria-pressed="true" title="关闭交互音效"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-waves" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="sound-mute" d="m16 10 5 5m0-5-5 5"/></svg></button>
-      <button type="button" id="case-all" class="room-icon bulk-control" data-state="closed" aria-controls="cabinet-canvas" aria-label="打开全部柜门和抽屉"><span class="cabinet-glyph" aria-hidden="true"></span><span id="case-all-label">全开</span></button>
-      <button type="button" id="cabinet-auto-rotate" class="room-icon auto-rotation-toggle" aria-controls="cabinet-canvas" aria-label="柜体自动旋转" aria-pressed="true" title="柜体自动旋转"><span class="orbit-icon" aria-hidden="true"></span></button>
-      <button type="button" id="case-reset" class="room-icon" aria-label="恢复柜体默认视角和大小"><span class="reset-icon" aria-hidden="true"></span></button>
-    </div>
+    <p id="cabinet-status" class="sr-only" role="status">双击可开合上部玻璃门、中部抽屉和下部柜门。</p>
+    <section id="unavailable" hidden><p>当前无法显示三维柜体，可选择试卷进入练习。</p></section>
   </main>
+
+  <dialog class="room-inspector" id="book-inspector" aria-label="四级复习讲义近景" aria-describedby="book-hint">
+    <button type="button" class="detail-control room-inspector-return" id="book-return" aria-label="放回书桌"><span class="close-icon" aria-hidden="true"></span></button>
+    <canvas class="room-inspector-canvas" id="book-canvas" tabindex="0" role="button" autofocus aria-label="进入四级翻译学习页"></canvas>
+    <p class="room-inspector-hint" id="book-hint">点击书页学习翻译，点击目录中的「写作范文」学习作文<span class="room-inspector-escape"> · Esc 放回</span></p>
+    <a id="book-writing-link" href="writing.html">写作范文</a>
+  </dialog>
+  <dialog class="room-inspector" id="artwork-inspector" aria-label="观察床头艺术画" aria-describedby="artwork-hint">
+    <button type="button" class="detail-control room-inspector-return" id="artwork-return" aria-label="挂回墙上" autofocus><span class="close-icon" aria-hidden="true"></span></button>
+    <canvas class="room-inspector-canvas" id="artwork-canvas" tabindex="0" aria-label="可旋转的立体画框"></canvas>
+    <div class="room-inspector-actions" id="artwork-actions">
+      <button id="artwork-change" type="button">更换图片</button>
+      <button id="artwork-reset" type="button" hidden>恢复默认</button>
+      <input id="artwork-file" type="file" accept="image/*" hidden>
+    </div>
+    <p id="artwork-status" role="status"></p>
+    <p class="room-inspector-hint" id="artwork-hint">拖动旋转<span class="room-inspector-escape">· Esc 挂回</span></p>
+    <p class="sr-only">也可用方向键旋转，Home 键回正。</p>
+  </dialog>
+
+  <dialog class="room-inspector" id="vase-inspector" aria-label="观察白瓷花瓶" aria-describedby="vase-hint">
+    <button type="button" class="detail-control room-inspector-return" id="vase-return" aria-label="放回床头柜" autofocus><span class="close-icon" aria-hidden="true"></span></button>
+    <canvas class="room-inspector-canvas" id="vase-canvas" tabindex="0" aria-label="可旋转的立体花瓶"></canvas>
+    <div class="room-inspector-actions">
+      <button id="vase-bouquet" type="button" aria-pressed="false">查看空瓶</button>
+    </div>
+    <p class="room-inspector-hint" id="vase-hint">拖动旋转<span class="room-inspector-escape"> · 滚轮缩放 · Esc 放回</span></p>
+    <p class="sr-only">也可用方向键旋转，Home 键回正。</p>
+  </dialog>
 
   <dialog id="collection" aria-labelledby="collection-title">
     <header class="collection-head"><h2 id="collection-title">收藏档案</h2><button type="button" id="collection-close" aria-label="合上收藏档案盒">合上</button></header>
@@ -82,7 +116,7 @@
     <button type="button" class="detail-control" id="put-back" aria-label="放回书柜"><span class="close-icon" aria-hidden="true"></span></button>
     <div class="stage">
       <div class="packet" id="packet">
-        <div id="packet-object" class="packet-object" tabindex="0" role="group" aria-label="查看档案盒，方向键旋转，Home 键回正">
+        <div id="packet-object" class="packet-object" tabindex="0" role="group" aria-label="拖动或按方向键旋转档案盒，Home 键回正">
           <div class="box-assembly">
             <div class="box-inner-tray">
               <div class="exam-sheet" aria-hidden="true"><small>College English Test · Band Four</small><strong>听力理解</strong><b id="sheet-date"></b><p>Section A　News Reports</p></div>
@@ -108,12 +142,6 @@
       </div>
     </div>
     <p id="pull-hint" class="sr-only" role="status">向右拖出内盒，松手展开试卷。</p>
-    <div class="packet-controls">
-      <button type="button" class="detail-control sound-toggle" data-archive-sound aria-label="交互音效" aria-pressed="true" title="关闭交互音效"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-waves" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="sound-mute" d="m16 10 5 5m0-5-5 5"/></svg></button>
-      <button type="button" class="detail-control auto-rotation-toggle" id="packet-auto-rotate" aria-controls="packet-object" aria-label="档案盒自动旋转" aria-pressed="true" title="档案盒自动旋转"><span class="orbit-icon" aria-hidden="true"></span></button>
-      <button type="button" class="detail-control" id="packet-reset" aria-label="查看档案盒正面"><span class="front-icon" aria-hidden="true"></span></button>
-      <button type="button" class="detail-control" id="packet-flip" aria-label="查看档案盒背面"><span class="back-icon" aria-hidden="true"></span></button>
-    </div>
   </dialog>
 </body>
 </html>

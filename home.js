@@ -1,22 +1,20 @@
 (() => {
   'use strict';
-  const { sessions, papers, formats, collection } = window.CET_CATALOG;
-  const index = document.getElementById('paper-index');
+  const { papers, collection } = window.CET_CATALOG;
+  const canvas = document.getElementById('cabinet-canvas');
   const status = document.getElementById('cabinet-status');
-  const buttons = new Map();
-  const directory = document.getElementById('paper-fallback');
-  const directoryToggle = directory.querySelector('summary');
-  const allButton = document.getElementById('case-all');
-  const allLabel = document.getElementById('case-all-label');
-  const autoRotateButton = document.getElementById('cabinet-auto-rotate');
-  const partButtons = Array.from(document.querySelectorAll('[data-part]'));
+  const fallback = document.getElementById('unavailable');
   let cabinet = null;
   let previousTap = null;
+  function openBook(section) {
+    location.assign(section==='writing' ? 'writing.html' : 'translation.html');
+  }
 
   function clearTaps() { previousTap = null; }
 
   function confirmTap(key, event) {
-    const now = performance.now();
+    // Rendering may delay event delivery on touch devices. Measure the taps at input time.
+    const now = event.timeStamp;
     const type = event.pointerType || 'mouse';
     const tolerance = type === 'touch' ? 20 : 9;
     if (key && previousTap?.key === key && previousTap.type === type &&
@@ -29,104 +27,48 @@
     return false;
   }
 
-  function onButtonAction(button, action) {
-    button.addEventListener('click', () => {
-      clearTaps();
-      action();
-    });
-  }
-  function updateAllButton() {
-    const openCount=partButtons.filter(button=>button.getAttribute('aria-pressed')==='true').length;
-    const allOpen=openCount===partButtons.length;
-    allButton.dataset.state=allOpen?'open':openCount?'mixed':'closed';
-    allLabel.textContent=allOpen?'全关':'全开';
-    allButton.setAttribute('aria-label',allOpen?'关闭全部柜门和抽屉':'打开全部柜门和抽屉');
-  }
-  function showSceneControls(available) {
-    for (const button of [...partButtons,allButton,autoRotateButton,document.getElementById('case-reset')]) button.disabled = !available;
-    document.getElementById('cabinet-canvas').classList.toggle('unavailable',!available);
-    if (!available) directory.open = true;
-  }
-  directory.addEventListener('toggle', () => {
-    clearTaps();
-    directoryToggle.title = directory.open ? '收起取卷索引' : '展开取卷索引';
-  });
-  directory.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !directory.open) return;
-    event.preventDefault();
-    directory.open = false;
-    directoryToggle.focus({ preventScroll: true });
-  });
-  window.addEventListener('blur', clearTaps);
-
-  function node(tag, className, text) {
-    const element = document.createElement(tag);
-    element.className = className;
-    if (text) element.textContent = text;
-    return element;
-  }
-  function takePaper(id, rect) {
-    const paper = id===collection.id ? collection : papers.find((item) => item.id === id);
-    if (!paper) return;
-    const button = buttons.get(id);
-    const fromDirectory = directory.open;
-    const focusTarget = fromDirectory ? directoryToggle : document.getElementById('cabinet-canvas');
-    directory.open = false;
-    const open = (origin) => window.CET_PACKET.open(paper, focusTarget || button, origin || rect);
-    if (cabinet) cabinet.take(id, open, {revealFront:fromDirectory,prepare:()=>window.CET_PACKET.prepare?.(paper)});
-    else { window.CET_SOUND?.play('carton'); open(); }
-  }
-
-  for (const format of formats) for (const session of sessions) {
-    const group = node('section','paper-index-group');
-    group.append(node('h3','paper-index-date',format.name + ' · ' + session.year + ' 年 ' + session.month + ' 月'));
-    for (const paper of papers.filter((item) => item.session === session.id && item.format === format)) {
-      const button = node('button','paper-index-row');
-      button.type = 'button';
-      button.dataset.id = paper.id;
-      button.setAttribute('aria-label','取出' + format.name + ' ' + paper.label);
-      button.append(node('span','paper-title',paper.shortLabel),node('small','paper-meta',paper.topic));
-      onButtonAction(button, () => takePaper(paper.id, button.getBoundingClientRect()));
-      group.append(button);
-      buttons.set(paper.id, button);
-    }
-    index.append(group);
-  }
-
-  const collectionButton=document.getElementById('collection-index');
-  buttons.set(collection.id,collectionButton);
-  onButtonAction(collectionButton,()=>takePaper(collection.id,collectionButton.getBoundingClientRect()));
-
-  try {
-    cabinet = window.CET_CABINET_VIEW.create({
-      canvas: document.getElementById('cabinet-canvas'), papers, autoRotateButton,
-      frameGuide: document.querySelector('.cabinet-frame'),
-      onTake: takePaper,
-      confirmTap, clearTaps,
-      onAvailability: showSceneControls,
-      onStatus: (text) => {status.textContent = text;},
-      onPart: (id, open) => {
-        const btn = document.querySelector('[data-part="' + id + '"]');
-        btn?.setAttribute('aria-pressed', String(open));
-        updateAllButton();
+  function showAvailability(available) {
+    document.getElementById('room-loading').hidden = true;
+    document.getElementById('room-map').hidden = !available;
+    document.getElementById('room-weather').hidden = !available;
+    document.getElementById('room-controls').hidden = !available;
+    fallback.hidden = available;
+    canvas.classList.toggle('unavailable', !available);
+    if (!available && !fallback.querySelector('a')) {
+      for (const entry of document.querySelectorAll('.review-entries a')) {
+        fallback.append(entry.cloneNode(true));
       }
+      for (const paper of papers) {
+        const link = document.createElement('a');
+        link.href = 'practice.html?paper=' + encodeURIComponent(paper.id);
+        link.textContent = paper.format.name + ' · ' + paper.label;
+        fallback.append(link);
+      }
+    }
+  }
+
+  function takePaper(id) {
+    const paper = id===collection.id ? collection : papers.find(item=>item.id===id);
+    if (paper) cabinet.take(id, origin=>window.CET_PACKET.open(paper,canvas,origin),
+      ()=>window.CET_PACKET.prepare?.(paper));
+  }
+  async function start() {
+    cabinet = await window.CET_CABINET_VIEW.create({
+      canvas, papers, onTake:takePaper, onRead:openBook, confirmTap, clearTaps,
+      onAvailability:showAvailability, onStatus:text=>{status.textContent=text;}
     });
-  } catch (error) {
-    status.textContent = '当前浏览器未能显示立体柜，可从试卷目录取卷。';
-    showSceneControls(false);
+    showAvailability(true);
+  }
+  start().catch(error=>{
+    showAvailability(false);
     console.warn('3D cabinet unavailable', error);
+  });
+  const opening=document.getElementById('opening'), review=document.getElementById('collection');
+  function returnBox() {
+    if(!opening.open && !review.open) cabinet?.putBack();
   }
-  onButtonAction(document.getElementById('case-reset'), () => cabinet?.reset());
-  onButtonAction(allButton, () => cabinet?.toggleAll());
-  for (const button of partButtons) {
-    button.setAttribute('aria-pressed','false');
-    onButtonAction(button, () => cabinet?.toggle(button.dataset.part));
-  }
-  const packetDialog=document.getElementById('opening'), reviewDialog=document.getElementById('collection');
-  function returnToDrawerOrShelf() {
-    if(!packetDialog.open && !reviewDialog.open) cabinet?.putBack();
-  }
-  packetDialog.addEventListener('close',returnToDrawerOrShelf);
-  reviewDialog.addEventListener('close',returnToDrawerOrShelf);
-  window.addEventListener('pageshow', (event) => { if (event.persisted) returnToDrawerOrShelf(); });
+  opening.addEventListener('close',returnBox);
+  review.addEventListener('close',returnBox);
+  window.addEventListener('blur',clearTaps);
+  window.addEventListener('pageshow',event=>{if(event.persisted)returnBox();});
 })();

@@ -1,0 +1,473 @@
+(() => {
+  'use strict';
+  async function inflate(value) {
+    const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+    return new Response(stream).arrayBuffer();
+  }
+
+  async function install(scene, renderer, cabinet) {
+    const T = window.THREE;
+    const { groups, plan, environment, occlusion } = window.CET_BEDROOM_DATA;
+    const {cell,columns,rows,planes}=occlusion;
+    const ambientMap=new T.DataTexture(new Uint8Array(await inflate(occlusion.data)),
+      cell*columns,cell*rows,T.RedFormat);
+    ambientMap.minFilter=ambientMap.magFilter=T.LinearFilter;
+    ambientMap.needsUpdate=true;
+    const roomWidth=plan.room.width/1000,roomDepth=plan.room.depth/1000,roomHeight=plan.room.height/1000;
+    function bindOcclusion(name,geometry,material){
+      const planesByMaterial={'Moss linoleum':'floor','Warm ceiling':'ceiling','Woven rug':'rug','Limewash ivory':'wall'};
+      const surface=planesByMaterial[name];
+      if(!surface)return;
+      const positions=geometry.attributes.position,normals=geometry.attributes.normal;
+      const uv=new Float32Array(positions.count*2);
+      const clamp=T.MathUtils.clamp;
+      for(let i=0;i<positions.count;i++){
+        const x=positions.getX(i)/roomWidth,y=positions.getY(i)/roomHeight,z=positions.getZ(i)/roomDepth;
+        let plane=surface,u=x,v=z;
+        if(surface==='wall'){
+          const alongDepth=Math.abs(normals.getX(i))>Math.abs(normals.getZ(i));
+          plane=alongDepth?(x<.5?'west':'east'):(z<.5?'north':'south');
+          u=alongDepth?z:x;v=y;
+        }
+        const tile=planes.indexOf(plane);
+        uv[i*2]=(tile%columns*cell+.5+clamp(u,0,1)*(cell-1))/(columns*cell);
+        uv[i*2+1]=(Math.floor(tile/columns)*cell+.5+clamp(v,0,1)*(cell-1))/(rows*cell);
+      }
+      geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
+      material.aoMap=ambientMap;
+      material.aoMapIntensity=.92;
+    }
+    const roomFinishes={
+      'Limewash ivory':{key:'plaster',tileMeters:.78,roughness:.96,bump:.00055,wall:true},
+      'Moss linoleum':{key:'linoleum',tileMeters:.64,roughness:.81,bump:.00060,wall:false}
+    };
+    const surfaceTextures=new Map();
+    const textureLoader=new T.TextureLoader();
+    const textureAnisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    await Promise.all(Object.entries(window.CET_ROOM_SURFACE_FINISHES).map(async ([key,urls])=>{
+      const maps=await Promise.all(urls.map(async (url,index)=>{
+        const texture=await textureLoader.loadAsync(url);
+        texture.colorSpace=index===0?T.SRGBColorSpace:T.NoColorSpace;
+        texture.wrapS=texture.wrapT=T.RepeatWrapping;
+        texture.anisotropy=textureAnisotropy;
+        texture.channel=1;
+        return texture;
+      }));
+      surfaceTextures.set(key,maps);
+    }));
+    function bindRoomFinish(geometry,material,finish){
+      const position=geometry.attributes.position,normal=geometry.attributes.normal;
+      const uv=new Float32Array(position.count*2);
+      for(let i=0;i<position.count;i++){
+        const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+        const side=finish.wall && Math.abs(normal.getX(i))>Math.abs(normal.getZ(i));
+        const along=side?z:x;
+        const cross=side?x:z;
+        // Meter-scale UVs are independent of the baked ambient-occlusion atlas.
+        uv[2*i]=(along+(finish.wall?cross*.29:0))/finish.tileMeters;
+        uv[2*i+1]=(finish.wall?y+cross*.19:z)/finish.tileMeters;
+      }
+      geometry.setAttribute('uv1',new T.BufferAttribute(uv,2));
+      const [color,detail]=surfaceTextures.get(finish.key);
+      material.map=color;
+      material.bumpMap=material.roughnessMap=detail;
+      material.bumpScale=finish.bump;
+      material.roughness=finish.roughness;
+    }
+
+    const entryFinishes={
+      'Entry sage enamel':{repeat:5,bump:.00015,clearcoat:.14,clearcoatRoughness:.58},
+      'Entry ivory casing':{repeat:7,bump:.00008},
+      'Entry ivory jamb':{repeat:7,bump:.00008},
+      'Entry graphite hardware':{repeat:20,bump:.000005,anisotropy:.26}
+    };
+    function finishTexture(brushed){
+      const size=128, data=new Uint8Array(size*size*4);
+      let seed=brushed ? 847 : 2917;
+      const random=()=>{
+        seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+        return seed/4294967296;
+      };
+      for(let y=0;y<size;y++){
+        const stroke=brushed ? (random()-.5)*46 : 0;
+        for(let x=0;x<size;x++){
+          const offset=(y*size+x)*4;
+          const value=231+stroke+(random()-.5)*(brushed ? 7 : 32);
+          data[offset]=data[offset+1]=data[offset+2]=value;
+          data[offset+3]=255;
+        }
+      }
+      const texture=new T.DataTexture(data,size,size);
+      texture.wrapS=texture.wrapT=T.RepeatWrapping;
+      texture.minFilter=T.LinearMipmapLinearFilter;
+      texture.magFilter=T.LinearFilter;
+      texture.generateMipmaps=true;
+      texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+      texture.needsUpdate=true;
+      return texture;
+    }
+    const enamelTexture=finishTexture(false),brushedTexture=finishTexture(true);
+    function bindEntryFinish(geometry,material,finish){
+      const position=geometry.attributes.position,uv=new Float32Array(position.count*2);
+      // Project in room coordinates so the microtexture keeps its scale on both faces and edges.
+      for(let i=0;i<position.count;i++){
+        const depth=position.getZ(i)-roomDepth;
+        uv[2*i]=(position.getX(i)+depth*.36)*finish.repeat;
+        uv[2*i+1]=(position.getY(i)+depth*.68)*finish.repeat;
+      }
+      geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
+      material.bumpMap=material.roughnessMap=finish.anisotropy ? brushedTexture : enamelTexture;
+      material.bumpScale=finish.bump;
+    }
+    const [x, z, width, depth] = plan.items.bookcase;
+    cabinet.position.set((x + width / 2) / 1000, 0, (z + depth / 2) / 1000);
+    cabinet.rotation.y = Math.PI;
+    scene.add(cabinet);
+
+    const room = new T.Group();
+    const artwork = new T.Group();
+    room.add(artwork);
+    const opaque = [];
+    await Promise.all(groups.map(async group => {
+      const [vertices,indices,textureCoordinates]=await Promise.all([
+        inflate(group.v),inflate(group.i),group.uv?inflate(group.uv):null
+      ]);
+      const packed = new Int16Array(vertices);
+      const positions = new Float32Array(packed.length / 2);
+      const normals = new Float32Array(positions.length);
+      const origin=group.origin ?? [0,0,0],positionScale=group.positionScale ?? 4000;
+      for (let i = 0, j = 0; i < packed.length; i += 6, j += 3) {
+        for (let k = 0; k < 3; k++) {
+          positions[j+k]=packed[i+k]/positionScale+origin[k];
+          normals[j + k] = packed[i + k + 3] / 16000;
+        }
+      }
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute('position', new T.BufferAttribute(positions, 3));
+      geometry.setAttribute('normal', new T.BufferAttribute(normals, 3));
+      geometry.setIndex(new T.BufferAttribute(group.wide ? new Uint32Array(indices) : new Uint16Array(indices), 1));
+      geometry.computeBoundingBox();
+      const glass = group.name === 'Clear glass';
+      const finish=entryFinishes[group.name];
+      const closedHardware=group.name==='Entry graphite hardware'||group.name==='Entry hardware recess';
+      const base={
+        color:new T.Color(...group.mat.rgb),roughness:group.mat.rough,metalness:group.mat.metal,
+        side:closedHardware ? T.FrontSide : T.DoubleSide,transparent:glass,depthWrite:!glass,opacity:glass ? .08 : 1
+      };
+      const material=finish ? new T.MeshPhysicalMaterial({
+        ...base,clearcoat:finish.clearcoat ?? 0,clearcoatRoughness:finish.clearcoatRoughness ?? 0,
+        anisotropy:finish.anisotropy ?? 0
+      }) : new T.MeshStandardMaterial(base);
+      // Room solids render on both sides for navigation. Only their back faces write
+      // the shadow depth, so the visible chair, walls and bedding cannot shadow themselves.
+      if(!glass && material.side===T.DoubleSide)material.shadowSide=T.BackSide;
+      if(finish)bindEntryFinish(geometry,material,finish);
+      bindOcclusion(group.name,geometry,material);
+      const roomFinish=roomFinishes[group.name];
+      if(roomFinish)bindRoomFinish(geometry,material,roomFinish);
+      if(textureCoordinates){
+        const uv=Float32Array.from(new Int16Array(textureCoordinates),value=>value/4096);
+        geometry.setAttribute('uv1',new T.BufferAttribute(uv,2));
+        const [color,detail]=surfaceTextures.get('frameOak');
+        material.map=color;
+        material.bumpMap=material.roughnessMap=detail;
+        material.bumpScale=.00042;
+      }
+      const mesh = new T.Mesh(geometry, material);
+      mesh.name = group.name;
+      mesh.castShadow = mesh.receiveShadow = !glass;
+      if (!glass) opaque.push(mesh);
+      if(group.name.startsWith('Wall art: ')){
+        mesh.userData.wallArt=true;
+        artwork.add(mesh);
+      }else room.add(mesh);
+    }));
+    const [wardrobe,desk,{westBedside,eastBedside,vase}]=await Promise.all([
+      window.CET_WARDROBE.install(room,opaque,renderer),
+      window.CET_STUDY_DESK.install(room,renderer,plan),
+      window.CET_BEDSIDE.install(room,renderer,plan)
+    ]);
+    const roomDrawers=window.CET_ROOM_DRAWERS.create(opaque);
+    roomDrawers.register(desk,'书桌');
+    roomDrawers.register(westBedside,'左床头柜','nightW-');
+    roomDrawers.register(eastBedside,'右床头柜','nightE-');
+    scene.add(room);
+    const sky = await new T.TextureLoader().loadAsync(environment);
+    sky.mapping = T.EquirectangularReflectionMapping;
+    sky.colorSpace = T.SRGBColorSpace;
+    scene.background = scene.environment = sky;
+    scene.environmentIntensity = .58;
+    scene.backgroundIntensity = 1.0;
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+    const hemisphere=new T.HemisphereLight(0xf1f2ef, 0xd8ccb3, 1.52);
+    scene.add(hemisphere);
+
+    // Aim the key through the actual east window at mid-morning incidence.
+    const opening=plan.window;
+    const sillCenter=(opening.sill+opening.head)/2000;
+    const windowCenter=new T.Vector3(roomWidth,sillCenter,(opening.y+opening.width/2)/1000);
+    const sun = new T.DirectionalLight(0xffe9c6, 2.55);
+    const toSun=new T.Vector3(3.6,1.72,-1.75);
+    sun.position.copy(windowCenter).add(toSun);
+    sun.target.position.copy(windowCenter).addScaledVector(toSun,-.6);
+    sun.castShadow = true;
+    const shadowSize=matchMedia('(pointer: coarse)').matches?1024:2048;
+    sun.shadow.mapSize.set(shadowSize,shadowSize);
+    Object.assign(sun.shadow.camera, {left:-3.1, right:3.1, top:2.9, bottom:-2.9, near:.2, far:14});
+    sun.shadow.bias = -.00008;
+    sun.shadow.normalBias = .0016;
+    sun.shadow.radius=3.6;
+    scene.add(sun, sun.target);
+
+    // Broad skylight enters from the opening.
+    const daylight=new T.SpotLight(0xe5eef6,12,9,1.24,.92,2);
+    daylight.position.copy(windowCenter);daylight.position.x+=.90;
+    daylight.target.position.set(1.25,1.05,2.15);
+    scene.add(daylight,daylight.target);
+    const lamp=window.CET_ROOM_LAMP.create({scene,room,plan,opaque});
+    const deskLamp=window.CET_ROOM_LAMP.createDeskLamp({nightstand:eastBedside,opaque});
+    scene.updateMatrixWorld(true);
+    const weather=window.CET_ROOM_WEATHER.create({scene,sun,hemisphere,daylight,windowCenter,opening});
+    return {roomSurfaces:opaque,wardrobe,roomDrawers,weather,artwork,vase,lamp,deskLamp};
+  }
+
+  function navigation(camera, invalidate, locked, clearSelection, centerLens, onStatus) {
+    const {plan} = window.CET_BEDROOM_DATA;
+    const cabinet = plan.items.bookcase;
+    const cx = cabinet[0] + cabinet[2] / 2;
+    const entranceX=plan.door.x+plan.door.width/2;
+    const eyeHeight=1550;
+    const gaitScale=.20,crouchDepth=.46,crouchDuration=.24,jumpDuration=.58;
+    // Plan coordinates are in millimeters. Furniture clicks select a standing position and where to look.
+    const views = [
+      plan.cameras[0],
+      {at:[1250,2350],to:[4200,2190,1460]},
+      plan.cameras[2],
+      plan.cameras[3],
+      {at:[cx,2110],to:[cx,3450,1160]},
+      {at:[2800,2530],to:[310,1440,1280]},
+      {at:[entranceX+285,1350],to:[entranceX,plan.room.depth,1340]},
+      {at:[2070,3030],to:[3730,2250,730]},
+      {at:[880,1860],to:[1165,315,820]},
+      {at:[3500,1780],to:[3195,310,850]}
+    ];
+    let yaw=0,pitch=0,last=0,journey=null;
+    let initialized=false;
+    const keys = new Set();
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    let walkSpeed=0;
+    let stride=0,gaitWeight=0,turnLean=0;
+    let crouchHeld=false,crouchProgress=0,jumpTime=null;
+    const {Vector2,MathUtils}=window.THREE;
+    const {clamp,lerp}=MathUtils;
+    const walk=window.CET_ROOM_WALK.create(plan);
+    const point=new Vector2(),ahead=new Vector2(),behind=new Vector2();
+    const ease=t=>t*t*(3-2*t);
+    const angleDelta=(current,target)=>Math.atan2(Math.sin(target-current),Math.cos(target-current));
+    const heading=(from,to)=>Math.atan2(from.x-to.x,from.y-to.y);
+    const turnTime=delta=>clamp(Math.abs(delta)/3.2,.17,.95);
+    function cancelJourney(){journey=null;}
+    function resetGait(){
+      stride=gaitWeight=turnLean=0;
+    }
+    function updateGait(distance,turn,dt){
+      if(reduced.matches){resetGait();return;}
+      if(dt<=0)return;
+      // Phase is measured in meters, so waiting or pushing into a cabinet does not take a step.
+      stride=(stride+distance*(2*Math.PI/1.12))%(2*Math.PI);
+      const strength=clamp(distance/(dt*.95),0,1);
+      gaitWeight=lerp(gaitWeight,strength,1-Math.exp(-dt*(strength>gaitWeight?11:13)));
+      const lean=clamp(turn/dt*.009,-.014,.014)*strength;
+      turnLean=lerp(turnLean,lean,1-Math.exp(-dt*8));
+      if(!strength && gaitWeight<.009 && Math.abs(turnLean)<.0002)resetGait();
+    }
+    function updatePosture(dt){
+      const target=Number(crouchHeld);
+      if(reduced.matches)crouchProgress=target;
+      else crouchProgress+=clamp(target-crouchProgress,-dt/crouchDuration,dt/crouchDuration);
+      if(jumpTime!==null){
+        jumpTime+=dt;
+        if(jumpTime>=jumpDuration)jumpTime=null;
+      }
+    }
+    function orient() {
+      const step=2*stride, amount=gaitWeight*gaitScale*(1-.55*crouchProgress);
+      const flight=(jumpTime ?? 0)/jumpDuration;
+      const jumpHeight=4*(reduced.matches ? .17 : .32)*flight*(1-flight);
+      const lift=.022*(Math.sin(step)-.17*Math.sin(step*2));
+      const nod=.006*Math.sin(step-.61);
+      const roll=.010*Math.sin(stride-.25)*amount+turnLean*gaitScale;
+      camera.position.y=eyeHeight/1000-crouchDepth*ease(crouchProgress)+jumpHeight+lift*amount;
+      camera.rotation.set(pitch+nod*amount,yaw,roll,'YXZ');
+      camera.updateMatrixWorld();
+    }
+    function select(i) {
+      if(locked() || journey?.index===i)return;
+      const {at,to}=views[i];
+      const goal=new Vector2(at[0]/1000,at[1]/1000);
+      const dx=to[0]-at[0],dz=to[1]-at[1];
+      const goalYaw=Math.atan2(-dx,-dz);
+      const goalPitch=Math.atan2(to[2]-eyeHeight,Math.hypot(dx,dz));
+      stop();
+      clearSelection(false);
+      if(!initialized || reduced.matches){
+        initialized=true;
+        cancelJourney();
+        resetGait();
+        crouchProgress=0;jumpTime=null;
+        camera.position.set(goal.x,eyeHeight/1000,goal.y);
+        yaw=goalYaw;pitch=goalPitch;
+        orient();centerLens(1);invalidate();
+        return;
+      }
+      const start=new Vector2(camera.position.x,camera.position.z);
+      const route=walk.route(start,goal);
+      if(!route){onStatus('当前无法走到该机位。');return;}
+      const hasDistance=route.length>.005;
+      const nextYaw=hasDistance?heading(start,route.pointAt(.4,ahead)):goalYaw;
+      const startTurn=angleDelta(yaw,nextYaw);
+      journey={index:i,route,goal,goalYaw,goalPitch,zoomTime:0,
+        phase:hasDistance?'turn':'arrive',elapsed:0,fromYaw:yaw,fromPitch:pitch,
+        turn:startTurn,turnDuration:turnTime(startTurn),walkDuration:route.length/1.24+.34};
+      last=performance.now();
+      invalidate();
+    }
+
+    function advanceJourney(dt){
+      const trip=journey;
+      trip.elapsed+=dt;
+      trip.zoomTime+=dt;
+      centerLens(trip.zoomTime>=.55?1:1-Math.exp(-dt*9));
+      if(trip.phase==='walk'){
+        const duration=trip.walkDuration, ramp=.28, t=Math.min(trip.elapsed,duration);
+        let distance=t-ramp/2;
+        if(t<ramp)distance=t*t/(2*ramp);
+        else if(t>duration-ramp)distance=duration-ramp-(duration-t)**2/(2*ramp);
+        const position=trip.route.length*distance/(duration-ramp);
+        trip.route.pointAt(position,point);
+        trip.route.pointAt(position+.46,ahead);
+        trip.route.pointAt(position-.12,behind);
+        const direction=heading(behind,ahead);
+        yaw+=clamp(angleDelta(yaw,direction)*dt*8,-3.8*dt,3.8*dt);
+        camera.position.set(point.x,eyeHeight/1000,point.y);
+        if(t>=duration){
+          trip.phase='arrive';trip.elapsed=0;
+          trip.fromYaw=yaw;trip.fromPitch=pitch;
+          trip.turn=angleDelta(yaw,trip.goalYaw);
+          trip.turnDuration=turnTime(trip.turn);
+        }
+      }else{
+        const t=Math.min(1,trip.elapsed/trip.turnDuration), amount=ease(t);
+        yaw=trip.fromYaw+trip.turn*amount;
+        pitch=lerp(trip.fromPitch,trip.phase==='turn'?0:trip.goalPitch,amount);
+        if(t>=1 && trip.phase==='turn'){trip.phase='walk';trip.elapsed=0;}
+        else if(t>=1){
+          camera.position.set(trip.goal.x,eyeHeight/1000,trip.goal.y);
+          centerLens(1);
+          cancelJourney();
+        }
+      }
+    }
+    function look(dx,dy) {
+      if (locked()) return;
+      cancelJourney();
+      const scale=(reduced.matches ? .574 : 1)/Math.max(1,camera.zoom);
+      yaw-=Math.max(-.071,Math.min(.071,dx*.00184*scale));
+      const tilt=Math.max(-.051,Math.min(.051,dy*.00144*scale));
+      pitch=Math.max(-1.42,Math.min(1.42,pitch-tilt));
+      orient(); invalidate();
+    }
+    function tick(time) {
+      const elapsed=Math.max(0,(time-last)/1000); last=time;
+      const settling=Boolean(gaitWeight || turnLean);
+      const postureMoving=jumpTime!==null || crouchProgress!==Number(crouchHeld);
+      if(locked()){
+        stop();cancelJourney();
+        if(settling || crouchProgress || jumpTime!==null){
+          resetGait();
+          crouchProgress=0;jumpTime=null;
+          orient();
+        }
+        return false;
+      }
+      const p=camera.position,beforeX=p.x,beforeZ=p.z,beforeYaw=yaw;
+      const walkingToView=Boolean(journey),dt=Math.min(walkingToView ? .12 : .05,elapsed);
+      let manual=false;
+      if(walkingToView)advanceJourney(dt);
+      else{
+        const forward=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
+        const sideways=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
+        manual=Boolean(forward || sideways);
+        if(manual){
+          const limit=(reduced.matches ? .54 : 1.04)*(1-.47*crouchProgress);
+          walkSpeed=Math.min(limit,walkSpeed+dt*(reduced.matches ? 3.1 : 3.55));
+          const speed=dt*walkSpeed/Math.hypot(forward,sideways);
+          const x=p.x+(-Math.sin(yaw)*forward+Math.cos(yaw)*sideways)*speed;
+          const z=p.z+(-Math.cos(yaw)*forward-Math.sin(yaw)*sideways)*speed;
+          if(!walk.blocked(x,p.z))p.x=x;
+          if(!walk.blocked(p.x,z))p.z=z;
+          clearSelection(false);
+        }else walkSpeed=0;
+      }
+      if(!walkingToView&&!manual&&!settling&&!postureMoving)return false;
+      updatePosture(Math.min(.10,elapsed));
+      if((walkingToView&&!journey) || jumpTime!==null)resetGait();
+      else updateGait(Math.hypot(p.x-beforeX,p.z-beforeZ),angleDelta(beforeYaw,yaw),dt);
+      orient();
+      return true;
+    }
+    function stop(){keys.clear();walkSpeed=0;crouchHeld=false;}
+    function beginManualControl(){
+      if(!keys.size)last=performance.now();
+      cancelJourney();
+      invalidate();
+    }
+    const movement=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'];
+    const controls='button,a[href],input,select,textarea,summary,[contenteditable]:not([contenteditable="false"]),[role="button"]';
+    window.addEventListener('keydown',e=>{
+      if(locked() || e.defaultPrevented || e.altKey || e.metaKey || e.target.closest?.(controls))return;
+      const key=e.key.toLowerCase();
+      if(key==='control'){
+        if(crouchHeld)return;
+        beginManualControl();
+        crouchHeld=true;
+        return;
+      }
+      // The arrow keys still move the camera while crouching. Keep browser Ctrl shortcuts available.
+      if(e.ctrlKey && !key.startsWith('arrow'))return;
+      if(e.code==='Space' || key===' '){
+        e.preventDefault();
+        if(e.repeat || jumpTime!==null || crouchHeld || crouchProgress>.05)return;
+        beginManualControl();
+        jumpTime=0;
+        resetGait();
+      }else if(movement.includes(key)){
+        e.preventDefault();
+        beginManualControl();
+        keys.add(key);
+      }else if(/^[0-9]$/.test(key))select(key==='0'?9:Number(key)-1);
+      else if(key==='home'){e.preventDefault();select(4);}
+    });
+    window.addEventListener('keyup',e=>{
+      const key=e.key.toLowerCase();
+      keys.delete(key);
+      if(key==='control' && crouchHeld && !e.ctrlKey){
+        crouchHeld=false;
+        last=performance.now();
+        invalidate();
+      }
+    });
+    window.addEventListener('blur',()=>{stop();invalidate();});
+    reduced.addEventListener('change',invalidate);
+    function fov(aspect){
+      const verticalForHorizontal=degrees=>2*Math.atan(Math.tan(degrees*Math.PI/360)/aspect)*180/Math.PI;
+      // Keep wide windows below 88° horizontally and give portrait screens room at the sides.
+      if(aspect>=1)return Math.min(58,verticalForHorizontal(88));
+      return Math.min(74,Math.max(58,verticalForHorizontal(36)));
+    }
+    return {select,look,tick,detach:cancelJourney,fov,get travelling(){return Boolean(journey);}};
+  }
+  window.CET_BEDROOM = {install,navigation};
+})();

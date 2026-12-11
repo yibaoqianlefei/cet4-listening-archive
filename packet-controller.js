@@ -7,8 +7,6 @@
   const face = get('packet-object');
   const grip = get('tray-grip');
   const hint = get('pull-hint');
-  const flip = get('packet-flip');
-  const resetView = get('packet-reset');
   if (!dialog || !packet || !face || !grip || !hint) return;
 
   const boxSize = window.CET_BOX_SIZE;
@@ -21,25 +19,15 @@
   let opener = null;
   let view = null;
   let leaving = false;
-  let pitch = 0;
-  let yaw = 0;
-  let fraction = 0;
+  let pitch = 0, yaw = 0;
   let rotation = null;
+  let fraction = 0;
   let drag = null;
   let entry = null;
   let settling = 0;
   let warmup = null;
   let handoff = null;
   let fallbackMotion = 0;
-  const autoRotation = window.CET_AUTO_ROTATION?.create({
-    kind: 'packet', button: get('packet-auto-rotate'), element: packet,
-    step(seconds) {
-      if (!dialog.open || entry || leaving || rotation || drag) return;
-      yaw += seconds * 2;
-      showPose('auto');
-    },
-  });
-
   function say(text) {
     if (hint.textContent !== text) hint.textContent = text;
   }
@@ -100,7 +88,6 @@
     const canPull = !entry && !leaving && Math.abs(yaw - closestAngle(yaw, 0)) <= 34;
     grip.disabled = !canPull;
     dialog.classList.toggle('can-pull', canPull);
-    flip?.setAttribute('aria-pressed', String(Math.abs(yaw - closestAngle(yaw, 180)) < 32));
     if (!drag && !leaving) say(canPull ? defaultHint : rearHint);
   }
 
@@ -110,7 +97,6 @@
     face.classList.remove('turning');
     if (id === undefined) return;
     if (face.hasPointerCapture(id)) face.releasePointerCapture(id);
-    autoRotation?.setPaused('gesture', false);
   }
 
   function cancelEntry() {
@@ -119,12 +105,10 @@
     entry = null;
     packet.style.removeProperty('transform');
     dialog.classList.remove('is-entering');
-    autoRotation?.setPaused('entry', false);
   }
 
   function setFacing(back) {
     if (drag || leaving) return;
-    autoRotation?.pauseFor();
     if (entry) {
       entry.backAfter = back;
       return;
@@ -218,7 +202,6 @@
     const originY = host.height / 2;
     const job = { frame: 0 };
     entry = job;
-    autoRotation?.setPaused('entry', true);
     dialog.classList.add('is-entering');
     dialog.classList.remove('can-pull');
     grip.disabled = true;
@@ -246,7 +229,7 @@
         return;
       }
       cancelEntry();
-      if (job.backAfter) setFacing(true);
+      if(job.backAfter)setFacing(true);
       else showPose(true);
     }
     job.frame = requestAnimationFrame(next);
@@ -293,9 +276,9 @@
     stopWarmup();
     paper = selected;
     opener = button;
-    leaving = false;
     pitch = 0;
     yaw = 0;
+    leaving = false;
     setPull(0, 0);
     fillContents(selected);
     const source = sourceRect ?? button?.getBoundingClientRect();
@@ -306,7 +289,6 @@
       view ||= window.CET_PACKET_VIEW?.create(packet);
       view?.show(selected, boxSize);
     }
-    autoRotation?.setActive(true);
     showPose(true);
     animateEntry(source);
     face.focus({ preventScroll: true });
@@ -354,12 +336,9 @@
   function reveal(length) {
     if (!paper || entry || leaving || grip.disabled) return;
     leaving = true;
-    autoRotation?.setActive(false);
     grip.disabled = true;
     dialog.classList.remove('can-pull');
     dialog.classList.add('is-opening');
-    if (flip) flip.disabled = true;
-    if (resetView) resetView.disabled = true;
     const selected = paper;
     const transition = new AbortController();
     handoff = transition;
@@ -418,13 +397,11 @@
     packet.classList.remove('dragging');
     if (old) {
       if (grip.hasPointerCapture(old.id)) grip.releasePointerCapture(old.id);
-      autoRotation?.setPaused('gesture', false);
     }
     return old;
   }
 
   function reset() {
-    autoRotation?.setActive(false);
     if (handoff) {
       handoff.abort();
       handoff = null;
@@ -440,8 +417,6 @@
     view?.clear();
     dialog.classList.remove('is-opening', 'can-pull','collection-flight');
     document.body.classList.remove('viewing');
-    if (flip) flip.disabled = false;
-    if (resetView) resetView.disabled = false;
     leaving = false;
     setPull(0, 0);
     const previous = opener;
@@ -459,7 +434,6 @@
 
   face.addEventListener('pointerdown', event => {
     if (entry || leaving || drag || rotation || !event.isPrimary || event.button !== 0) return;
-    autoRotation?.setPaused('gesture', true);
     rotation = { id: event.pointerId, x: event.clientX, y: event.clientY, pitch, yaw, moved: false };
   });
   face.addEventListener('pointermove', event => {
@@ -474,7 +448,7 @@
     }
     yaw = rotation.yaw + dx * .66;
     pitch = rotation.pitch - dy * .45;
-    showPose();
+    showPose(true);
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     face.addEventListener(type, event => {
@@ -500,14 +474,12 @@
       default: return;
     }
     event.preventDefault();
-    autoRotation?.pauseFor();
-    showPose();
+    showPose(true);
   });
 
   grip.addEventListener('pointerdown', event => {
     if (entry || leaving || drag || rotation || grip.disabled || !event.isPrimary || event.button !== 0) return;
     event.preventDefault();
-    autoRotation?.setPaused('gesture', true);
     cancelAnimationFrame(settling);
     setPull(0, 0);
     drag = { id: event.pointerId, start: event.clientX, length: pullLength() };
@@ -538,8 +510,6 @@
     if (event.detail === 0 && !drag) reveal(pullLength());
   });
 
-  flip?.addEventListener('click', () => setFacing(true));
-  resetView?.addEventListener('click', () => setFacing(false));
   get('put-back')?.addEventListener('click', putBack);
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
