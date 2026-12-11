@@ -15,9 +15,19 @@
     const blackenedSteel=new T.MeshStandardMaterial({color:0x373638,metalness:.76,roughness:.37});
     const steel=new T.MeshStandardMaterial({color:0x9b9b96,metalness:.65,roughness:.34});
     const rubber=new T.MeshStandardMaterial({color:0x161618,roughness:.82});
-    const lining=new T.MeshStandardMaterial({color:0xe1ddd1,roughness:.59,metalness:.1});
+    // The lathe runs from the socket to the lip. Let the reflected glow fall off along that profile.
+    const glowPixels=new Uint8Array(32*4);
+    for(let i=0;i<32;i++){
+      const shade=Math.round(255*(.16+.84*(1-i/31)**2));
+      glowPixels.set([shade,shade,shade,255],i*4);
+    }
+    const glowMap=new T.DataTexture(glowPixels,1,32);
+    glowMap.magFilter=glowMap.minFilter=T.LinearFilter;
+    glowMap.needsUpdate=true;
+    const lining=new T.MeshStandardMaterial({color:0xe1ddd1,roughness:.59,metalness:.1,
+      emissive:0xffd4a7,emissiveMap:glowMap,emissiveIntensity:0});
     const bulbMaterial=new T.MeshStandardMaterial({
-      color:0xe8e1d1,roughness:.37,emissive:0xffdfb0,emissiveIntensity:0
+      color:0xe8e1d1,roughness:.37,emissive:0xffe6c9,emissiveIntensity:0
     });
     const scene=new T.Group();
     scene.name='黑色双节弹簧台灯';
@@ -179,8 +189,8 @@
     const bulb=lathe(head,'磨砂灯泡',[[0,.012],[.010,.014],[.019,.019],[.024,.025],[.026,.032],
       [.025,.040],[.022,.047],[.016,.053],[.011,.056]],bulbMaterial,40);
     bulb.castShadow=false;
-    const lightOrigin=group(head,'灯罩出光点',v(0,.004));
-    const lightTarget=group(head,'床头照明方向',v(.164,-.34,.045));
+    const lightOrigin=group(head,'灯罩出光点',v(0,.010));
+    const lightTarget=group(head,'床头照明方向',v(.224,-.285,.076));
     const headPoint=(x,y,z)=>v(x,y,z).applyAxisAngle(depth,head.rotation.z).add(head.position);
     const neck=headPoint(.017,.092,0),stub=upperPivot.clone().add(v(-.018,-.003));
     rod(scene,'灯头转接节',neck,stub,.0067,steel);
@@ -219,7 +229,7 @@
     plugCase.rotation.x=Math.PI/2;
     for(const side of [-1,1])mesh(plug,'插脚',new T.BoxGeometry(.012,.0015,.004),steel,v(-.017,.001,side*.0062));
 
-    return {scene,bulbMaterial,lightOrigin,lightTarget,switchRocker};
+    return {scene,bulbMaterial,reflectorMaterial:lining,lightOrigin,lightTarget,switchRocker};
   }
 
   window.CET_DESK_LAMP_MODEL={create};

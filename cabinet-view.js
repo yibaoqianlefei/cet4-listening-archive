@@ -17,6 +17,9 @@
   async function create({canvas,papers,onTake,onRead,onStatus,onAvailability,confirmTap,clearTaps}) {
     const T=window.THREE, spec=window.CET_CABINET_MODEL;
     if (!T || !spec) throw new Error('柜体模型未加载');
+    const mobile=window.CET_MOBILE_LANDSCAPE;
+    const screenRect=()=>mobile?.rect(canvas) ?? canvas.getBoundingClientRect();
+    const screenPoint=(x,y)=>mobile?.point(x,y) ?? {x,y};
     const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1,2));
     renderer.outputColorSpace=T.SRGBColorSpace;
@@ -28,12 +31,14 @@
     const scene=new T.Scene();
     const camera=new T.PerspectiveCamera(36,1,.01,100);
     const model=new T.ObjectLoader().parse(spec.model);
-    const {roomSurfaces,wardrobe,roomDrawers,weather,artwork,vase,lamp,deskLamp}=await window.CET_BEDROOM.install(scene,renderer,model);
+    const {roomSurfaces,wardrobe,roomDrawers,weather,artwork,vase,lamp,deskLamp,layoutScene}=
+      await window.CET_BEDROOM.install(scene,renderer,model);
+    const roomPlan=window.CET_BEDROOM_DATA.plan,{layout}=layoutScene;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-    const updateMap=window.CET_ROOM_MAP.create(window.CET_BEDROOM_DATA.plan,camera,(i,clicked)=>{
+    const updateMap=window.CET_ROOM_MAP.create(roomPlan,camera,(i,clicked)=>{
       if(clicked && !blocked())canvas.focus({preventScroll:true});
       nav.select(i);
-    });
+    },layout);
     let frame=0;
     let extraction=null;
     let stored=null;
@@ -45,7 +50,7 @@
     let viewWidth=0, viewHeight=0;
     let hoverPointer=null;
     const blocked=()=>!enabled || Boolean(extraction || stored || document.querySelector('dialog[open]'));
-    const nav=window.CET_BEDROOM.navigation(camera,requestDraw,blocked,resetSelection,centerLens,onStatus);
+    const nav=window.CET_BEDROOM.navigation(camera,requestDraw,blocked,resetSelection,centerLens,onStatus,layout);
     function resetSelection() {
       clearTaps(); hoverPointer=null; setHover(null);
     }
@@ -104,6 +109,62 @@
       showBouquet(show);
       const bottle=vaseView.preview.getObjectByName('高款白瓷瓶');
       vaseView.framePart(show?null:bottle.getObjectByName('连体瓷壳、釉口与内腔'),show?.17:.58);
+    });
+    const furnitureDialog=document.querySelector('#furniture-inspector');
+    const furnitureName=document.querySelector('#furniture-name');
+    const furnitureView=window.CET_OBJECT_INSPECTOR.create({
+      ...inspection,dialog:furnitureDialog,canvas:document.querySelector('#furniture-canvas'),
+      button:document.querySelector('#furniture-return'),freeOrbit:true,restPitch:.18,
+      makePreview(object){
+        const copy=object.clone();
+        const lights=[];
+        copy.traverse(child=>{if(child.isLight)lights.push(child);});
+        for(const light of lights)light.removeFromParent();
+        return copy;
+      }
+    });
+    const views=new Map([
+      ['vase',{view:vaseView,action:document.querySelector('#vase-store')}],
+      ['artwork',{view:artworkView,action:document.querySelector('#artwork-store')}]
+    ]);
+    const furnitureAction=document.querySelector('#furniture-store');
+    let inspectedFurniture;
+    function inspectLayoutItem(id,fromRoom=false){
+      const item=layout.list().find(model=>model.id===id);
+      if(!item)return false;
+      const {view,action}=views.get(id) ?? {view:furnitureView,action:furnitureAction};
+      if(view===furnitureView){
+        inspectedFurniture=id;
+        furnitureName.textContent=item.label;
+        furnitureView.setObject(layoutScene.object(id));
+      }
+      action.textContent=item.placement?'放入仓库':'取出布置';
+      return view.open({fromRoom:fromRoom && Boolean(item.placement)});
+    }
+    const layoutView=window.CET_ROOM_LAYOUT_VIEW.create({plan:roomPlan,layout,onInspect:inspectLayoutItem});
+    function inspectorAction(id,view){
+      const item=layout.list().find(model=>model.id===id);
+      if(!item)return;
+      if(!item.placement){
+        view.abort();
+        layoutView.take(id);
+        return;
+      }
+      const result=layout.store(id);
+      if(!result.ok){onStatus(result.message);return;}
+      view.abort();
+      layoutView.open(id);
+      onStatus(result.message);
+    }
+    for(const [id,{view,action}] of views)action.addEventListener('click',()=>inspectorAction(id,view));
+    furnitureAction.addEventListener('click',()=>inspectorAction(inspectedFurniture,furnitureView));
+    document.querySelector('#room-layout-open').addEventListener('click',()=>{
+      if(blocked())return;
+      resetSelection();nav.detach();layoutView.open();requestDraw();
+    });
+    layout.subscribe(()=>{
+      resetSelection();
+      inspection.invalidate();
     });
     const wood=new T.TextureLoader().load(window.CABINET_WOOD_TEXTURE_URL,requestDraw);
     wood.colorSpace=T.SRGBColorSpace;wood.wrapS=wood.wrapT=T.RepeatWrapping;
@@ -279,13 +340,17 @@
     }
     function zoomAt(value,x,y,previousX=x,previousY=y) {
       if(!enabled || extraction || stored || !viewWidth)return;
-      const rect=canvas.getBoundingClientRect();
+      const rect=screenRect();
       const zoom=clamp(value,.6,4);
       if(zoom===camera.zoom)return;
       const ratio=zoom/camera.zoom;
-      const u=coord=>(coord===undefined?0:(coord-rect.left)/rect.width-.5);
-      const v=coord=>(coord===undefined?0:(coord-rect.top)/rect.height-.5);
-      framing.set(u(x)+(framing.x-u(previousX))*ratio,v(y)+(framing.y-v(previousY))*ratio);
+      const offset=(px,py)=>{
+        if(px===undefined)return {x:0,y:0};
+        const p=screenPoint(px,py);
+        return {x:(p.x-rect.left)/rect.width-.5,y:(p.y-rect.top)/rect.height-.5};
+      };
+      const point=offset(x,y),previous=offset(previousX,previousY);
+      framing.set(point.x+(framing.x-previous.x)*ratio,point.y+(framing.y-previous.y)*ratio);
       camera.zoom=zoom;
       nav.detach();
       updateLens();
@@ -301,7 +366,7 @@
     new ResizeObserver(requestDraw).observe(canvas);
     function positionRect(item) {
       const {width,height,thickness}=window.CET_BOX_SIZE;
-      const screen=canvas.getBoundingClientRect();
+      const screen=screenRect();
       const points=[];
       for(const x of [-thickness/2,thickness/2])for(const y of [0,height])for(const z of [-width/2,width/2]){
         const p=item.group.localToWorld(new T.Vector3(x,y,z)).project(camera);
@@ -425,7 +490,7 @@
       if(more || walking || changingWeather)requestDraw();
     }
     function take(id,callback,prepare) {
-      if(extraction || stored) return;
+      if(extraction || stored || !model.visible || !model.parent?.visible) return;
       const item=id===collection.id?drawerBox:pockets.get(id);if(!item)return;
       clearTaps();
       prepare?.();
@@ -452,31 +517,29 @@
     }
     function toggle(id) { if(!extraction&&!stored&&byId.has(id))movePart(id,!byId.get(id).target); }
     const ray=new T.Raycaster(),mouse=new T.Vector2();
+    function visibleHit({object}){
+      for(let node=object;node;node=node.parent)if(!node.visible)return false;
+      return true;
+    }
     function target(event) {
       if(nav.travelling)return null;
-      const r=canvas.getBoundingClientRect();
-      if(!r.width || event.clientX<r.left)return null;
-      mouse.set((event.clientX-r.left)/r.width*2-1,1-(event.clientY-r.top)/r.height*2);
+      const r=screenRect(),p=screenPoint(event.clientX,event.clientY);
+      if(!r.width || !r.height || p.x<r.left || p.x>r.left+r.width || p.y<r.top || p.y>r.top+r.height)return null;
+      mouse.set((p.x-r.left)/r.width*2-1,1-(p.y-r.top)/r.height*2);
       camera.updateMatrixWorld();ray.setFromCamera(mouse,camera);
-      const hit=ray.intersectObject(model,true).find(h=>{
-        for(let obj=h.object;obj;obj=obj.parent){if(!obj.visible)return false;}return true;
-      });
-      if(!hit && !ray.ray.intersectsBox(wardrobe.bounds) && !roomDrawers.intersects(ray.ray) &&
-         !(artwork.visible && ray.ray.intersectsBox(artworkView.bounds)) &&
-         !ray.ray.intersectsBox(deskLamp.bounds) &&
-         !lamp.bounds.some(bounds=>ray.ray.intersectsBox(bounds)))return null;
+      const hit=ray.intersectObject(model,true).find(visibleHit);
+      if(!hit && !layoutScene.intersects(ray.ray) && !lamp.bounds.some(bounds=>ray.ray.intersectsBox(bounds)))return null;
       // Only the first visible room surface can receive input.
       ray.far=hit?Math.max(0,hit.distance-.001):Infinity;
-      const surface=ray.intersectObjects(roomSurfaces,false).find(({object})=>
-      (!object.userData.wallArt || artwork.visible) && (!object.userData.roomVase || vase.visible));
+      const surface=ray.intersectObjects(roomSurfaces,false).find(visibleHit);
       ray.far=Infinity;
       if(surface){
         if(surface.object.userData.translationBook)return 'translation-book';
-        const {wallArt,roomVase,roomLight,wardrobeId,roomDrawer}=surface.object.userData;
+        const {wallArt,roomVase,roomLight,wardrobeId,roomDrawer,layoutItem}=surface.object.userData;
         if(roomLight)return roomLight;
         if(wallArt)return 'wall-art';
         if(roomVase)return 'room-vase';
-        return wardrobeId || roomDrawer || null;
+        return wardrobeId || roomDrawer || (layoutItem?'layout/'+layoutItem:null);
       }
       if(!hit)return null;
       for(let o=hit.object;o;o=o.parent) {
@@ -485,12 +548,13 @@
         if(part && byId.has(part))return part;
         if(o.userData.paperId)return o.userData.paperId;
       }
-      return null;
+      return 'layout/bookcase';
     }
     function updatePointerHover(position,fromMouse=false) {
       const hit=target(position);
       canvas.style.cursor=hit?'pointer':'grab';
       canvas.title=hit==='desk-lamp'?deskLamp.actionLabel():hit==='translation-book'?'双击近看四级复习讲义':'';
+      if(hit?.startsWith('layout/'))canvas.title='双击查看模型';
       setHover(hit,fromMouse);
     }
     canvas.addEventListener('pointerdown',e=>{
@@ -545,7 +609,8 @@
       hoverPointer=null;
       setHover(null);
       drag.moved=true;
-      nav.look(dx,dy);
+      if(mobile?.rotated)nav.look(dy,-dx);
+      else nav.look(dx,dy);
       drag.x=e.clientX;drag.y=e.clientY;
       canvas.style.cursor='grabbing';
     });
@@ -558,26 +623,23 @@
       const hit=target(e);
       if(tap.moved || !hit || hit!==tap.target || e.timeStamp-tap.time>450 ||
          Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>=tap.tolerance){clearTaps();return;}
+      if(hit==='desk-lamp' && e.pointerType==='mouse')canvas.style.cursor='pointer';
+      if(!confirmTap('scene/'+hit,e))return;
       if(hit==='desk-lamp'){
-        clearTaps();
         deskLamp.toggle();
-        if(e.pointerType==='mouse'){
-          canvas.style.cursor='pointer';
-          canvas.title=deskLamp.actionLabel();
-        }
+        if(e.pointerType==='mouse')canvas.title=deskLamp.actionLabel();
         return;
       }
-      if(!confirmTap('scene/'+hit,e))return;
       if(hit==='translation-book'){
         resetSelection();
         if(!bookView.open())onStatus('当前无法打开书本近景，可用首页的翻译或写作入口继续复习。');
         return;
       }
       if(hit==='room-light'||hit==='room-switch')lamp.toggle();
-      else if(hit==='wall-art' || hit==='room-vase'){
+      else if(hit==='wall-art' || hit==='room-vase' || hit.startsWith('layout/')){
         setHover(null);hoverPointer=null;
-        const view=hit==='room-vase'?vaseView:artworkView;
-        if(!view.open())onStatus(hit==='room-vase'?'当前无法打开花瓶近景。':'当前无法打开画框近景。');
+        const id=hit==='room-vase'?'vase':hit==='wall-art'?'artwork':hit.slice('layout/'.length);
+        if(!inspectLayoutItem(id,true))onStatus('当前无法打开模型近景。');
       }else if(roomDrawers.drawers.has(hit)){
         const opened=roomDrawers.toggle(hit,performance.now());
         onStatus(roomDrawers.drawers.get(hit).label+(opened?'正在拉开。':'正在合上。'));
@@ -631,7 +693,7 @@
     canvas.addEventListener('webglcontextrestored',()=>{enabled=true;frame=0;onAvailability(true);requestDraw();});
     weather.connect(requestDraw);
     lamp.connect(requestDraw,confirmTap);
-    deskLamp.connect(inspection.invalidate,onStatus);
+    deskLamp.connect(inspection.invalidate,onStatus,confirmTap);
     nav.select(location.hash==='#desk'?7:location.hash==='#wardrobe'?5:0);fitViewport();requestDraw();
     return {putBack,take};
   }

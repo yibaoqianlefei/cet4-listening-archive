@@ -8,12 +8,19 @@
 
   async function install(scene, renderer, cabinet) {
     const T = window.THREE;
-    const { groups, plan, environment, occlusion } = window.CET_BEDROOM_DATA;
+    const { groups, plan, environment, occlusion, layoutOcclusion } = window.CET_BEDROOM_DATA;
     const {cell,columns,rows,planes}=occlusion;
-    const ambientMap=new T.DataTexture(new Uint8Array(await inflate(occlusion.data)),
-      cell*columns,cell*rows,T.RedFormat);
+    const [homeAO,layoutAO]=await Promise.all([inflate(occlusion.data),inflate((layoutOcclusion ?? occlusion).data)]);
+    const homeShading=new Uint8Array(homeAO),layoutShading=new Uint8Array(layoutAO);
+    const ambientMap=new T.DataTexture(homeShading,cell*columns,cell*rows,T.RedFormat);
     ambientMap.minFilter=ambientMap.magFilter=T.LinearFilter;
     ambientMap.needsUpdate=true;
+    function setFlexibleOcclusion(flexible){
+      const shading=flexible?layoutShading:homeShading;
+      if(ambientMap.image.data===shading)return;
+      ambientMap.image.data=shading;
+      ambientMap.needsUpdate=true;
+    }
     const roomWidth=plan.room.width/1000,roomDepth=plan.room.depth/1000,roomHeight=plan.room.height/1000;
     function bindOcclusion(name,geometry,material){
       const planesByMaterial={'Moss linoleum':'floor','Warm ceiling':'ceiling','Woven rug':'rug','Limewash ivory':'wall'};
@@ -127,7 +134,11 @@
 
     const room = new T.Group();
     const artwork = new T.Group();
-    room.add(artwork);
+    const bed = new T.Group(),chair = new T.Group();
+    bed.name='双人床';chair.name='椅子';
+    const movable={bed,chair};
+    const reveals=new Map();
+    room.add(artwork,bed,chair);
     const opaque = [];
     await Promise.all(groups.map(async group => {
       const [vertices,indices,textureCoordinates]=await Promise.all([
@@ -175,13 +186,23 @@
         material.bumpScale=.00042;
       }
       const mesh = new T.Mesh(geometry, material);
-      mesh.name = group.name;
+      mesh.name = group.layoutReveal==='closet'?'West skirting behind wardrobe':
+        group.layoutReveal==='bookcase'?'South skirting behind archive cabinet':group.name;
       mesh.castShadow = mesh.receiveShadow = !glass;
       if (!glass) opaque.push(mesh);
       if(group.name.startsWith('Wall art: ')){
         mesh.userData.wallArt=true;
         artwork.add(mesh);
-      }else room.add(mesh);
+      }else if(group.layoutItem && movable[group.layoutItem]){
+        movable[group.layoutItem].add(mesh);
+      }else{
+        room.add(mesh);
+        if(group.layoutReveal){
+          mesh.visible=false;
+          if(!reveals.has(group.layoutReveal))reveals.set(group.layoutReveal,[]);
+          reveals.get(group.layoutReveal).push(mesh);
+        }
+      }
     }));
     const [wardrobe,desk,{westBedside,eastBedside,vase}]=await Promise.all([
       window.CET_WARDROBE.install(room,opaque,renderer),
@@ -228,12 +249,15 @@
     scene.add(daylight,daylight.target);
     const lamp=window.CET_ROOM_LAMP.create({scene,room,plan,opaque});
     const deskLamp=window.CET_ROOM_LAMP.createDeskLamp({nightstand:eastBedside,opaque});
+    const layoutScene=window.CET_ROOM_LAYOUT_SCENE.create({room,plan,deskLamp,reveals,setFlexibleOcclusion,
+      roots:{bed,chair,desk,closet:wardrobe.root,nightW:westBedside,nightE:eastBedside,
+        bookcase:cabinet,vase,artwork,deskLamp:deskLamp.model}});
     scene.updateMatrixWorld(true);
     const weather=window.CET_ROOM_WEATHER.create({scene,sun,hemisphere,daylight,windowCenter,opening});
-    return {roomSurfaces:opaque,wardrobe,roomDrawers,weather,artwork,vase,lamp,deskLamp};
+    return {roomSurfaces:opaque,wardrobe,roomDrawers,weather,artwork,vase,lamp,deskLamp,layoutScene};
   }
 
-  function navigation(camera, invalidate, locked, clearSelection, centerLens, onStatus) {
+  function navigation(camera, invalidate, locked, clearSelection, centerLens, onStatus, layout) {
     const {plan} = window.CET_BEDROOM_DATA;
     const cabinet = plan.items.bookcase;
     const cx = cabinet[0] + cabinet[2] / 2;
@@ -262,7 +286,8 @@
     let crouchHeld=false,crouchProgress=0,jumpTime=null;
     const {Vector2,MathUtils}=window.THREE;
     const {clamp,lerp}=MathUtils;
-    const walk=window.CET_ROOM_WALK.create(plan);
+    let walk=window.CET_ROOM_WALK.create(layout?.navigationPlan() ?? plan);
+    const viewItems={0:'bed',4:'bookcase',5:'closet',7:'desk',8:'nightW',9:'nightE'};
     const point=new Vector2(),ahead=new Vector2(),behind=new Vector2();
     const ease=t=>t*t*(3-2*t);
     const angleDelta=(current,target)=>Math.atan2(Math.sin(target-current),Math.cos(target-current));
@@ -303,16 +328,57 @@
       camera.rotation.set(pitch+nod*amount,yaw,roll,'YXZ');
       camera.updateMatrixWorld();
     }
+    function freeNear(x,z){
+      if(!walk.blocked(x,z))return new Vector2(x,z);
+      for(let r=.12;r<=2.4;r+=.12){
+        for(let i=0;i<8;i++){
+          const angle=i*Math.PI/4,px=x+Math.cos(angle)*r,pz=z+Math.sin(angle)*r;
+          if(!walk.blocked(px,pz))return new Vector2(px,pz);
+        }
+      }
+      return null;
+    }
+    function positionsForView(at,to,item){
+      const poses=[];
+      if(!item || (item.placement.x===item.home.x && item.placement.z===item.home.z && !item.placement.turn)){
+        const near=freeNear(at[0]/1000,at[1]/1000);
+        if(near)poses.push({goal:near,look:to});
+        if(!item)return poses;
+      }
+      const {x,z,turn}=item.placement;
+      const w=(turn%2?item.depth:item.width)/2000,d=(turn%2?item.width:item.depth)/2000;
+      const heading=Math.atan2(at[1]-item.home.z,at[0]-item.home.x)+turn*Math.PI/2;
+      const archive=item.id==='bookcase';
+      const neighbors=archive?[0,1,-1]:[0,1,-1,2,-2,3,-3,4];
+      const distances=archive?[1.12,.78,.48]:[.78,1.12,.48];
+      for(const step of neighbors){
+        const angle=heading+step*Math.PI/4,dx=Math.cos(angle),dz=Math.sin(angle);
+        const edge=Math.min(w/Math.max(.001,Math.abs(dx)),d/Math.max(.001,Math.abs(dz)));
+        for(const distance of distances){
+          const goal=new Vector2(x/1000+dx*(edge+distance),z/1000+dz*(edge+distance));
+          if(!walk.blocked(goal.x,goal.y))poses.push({goal,look:[x,z,archive?to[2]:900+(to[2]-900)*.7]});
+        }
+      }
+      return poses;
+    }
     function select(i) {
-      if(locked() || journey?.index===i)return;
+      if((initialized && locked()) || journey?.index===i)return;
       const {at,to}=views[i];
-      const goal=new Vector2(at[0]/1000,at[1]/1000);
-      const dx=to[0]-at[0],dz=to[1]-at[1];
+      const item=layout?.list().find(entry=>entry.id===viewItems[i]);
+      if(item && !item.placement && initialized){onStatus(item.label+'已放入仓库。');return;}
+      const immediate=!initialized || reduced.matches;
+      const start=new Vector2(camera.position.x,camera.position.z);
+      const options=positionsForView(at,to,item?.placement?item:null);
+      let route;
+      const selected=immediate?options[0]:options.find(({goal})=>Boolean(route=walk.route(start,goal)));
+      if(!selected){onStatus('当前无法走到该机位。');return;}
+      const {goal,look}=selected;
+      const dx=look[0]-goal.x*1000,dz=look[1]-goal.y*1000;
       const goalYaw=Math.atan2(-dx,-dz);
-      const goalPitch=Math.atan2(to[2]-eyeHeight,Math.hypot(dx,dz));
+      const goalPitch=Math.atan2(look[2]-eyeHeight,Math.hypot(dx,dz));
       stop();
       clearSelection(false);
-      if(!initialized || reduced.matches){
+      if(immediate){
         initialized=true;
         cancelJourney();
         resetGait();
@@ -322,9 +388,6 @@
         orient();centerLens(1);invalidate();
         return;
       }
-      const start=new Vector2(camera.position.x,camera.position.z);
-      const route=walk.route(start,goal);
-      if(!route){onStatus('当前无法走到该机位。');return;}
       const hasDistance=route.length>.005;
       const nextYaw=hasDistance?heading(start,route.pointAt(.4,ahead)):goalYaw;
       const startTurn=angleDelta(yaw,nextYaw);
@@ -461,6 +524,16 @@
     });
     window.addEventListener('blur',()=>{stop();invalidate();});
     reduced.addEventListener('change',invalidate);
+    layout?.subscribe(()=>{
+      stop();cancelJourney();
+      walk=window.CET_ROOM_WALK.create(layout.navigationPlan());
+      const {x,z}=camera.position;
+      if(initialized && walk.blocked(x,z)){
+        const near=freeNear(x,z);
+        if(near){camera.position.x=near.x;camera.position.z=near.y;orient();}
+      }
+      invalidate();
+    });
     function fov(aspect){
       const verticalForHorizontal=degrees=>2*Math.atan(Math.tan(degrees*Math.PI/360)/aspect)*180/Math.PI;
       // Keep wide windows below 88° horizontally and give portrait screens room at the sides.

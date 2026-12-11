@@ -4,6 +4,8 @@
   function create(host) {
     const THREE = window.THREE;
     if (!THREE || !window.CET_BOX_MODEL) return null;
+    const landscape=window.CET_MOBILE_LANDSCAPE;
+    const rect=node=>landscape?.rect(node) ?? node.getBoundingClientRect();
 
     const canvas = document.createElement('canvas');
     canvas.className = 'packet-canvas';
@@ -213,10 +215,11 @@
     }
 
     function pullLength() {
-      const rect = host.getBoundingClientRect();
-      const gripX = parseFloat(host.style.getPropertyValue('--packet-grip-x')) || rect.width * .75;
+      const surface = rect(host);
+      const gripX = parseFloat(host.style.getPropertyValue('--packet-grip-x')) || surface.width * .75;
       const visibleTravel = slide * height / (2 * tanHalfFov * radius);
-      return Math.max(38, Math.min(visibleTravel, document.documentElement.clientWidth - rect.left - gripX - 8));
+      const available = (landscape?.width ?? document.documentElement.clientWidth) - surface.left - gripX - 8;
+      return Math.max(38, Math.min(visibleTravel, available));
     }
 
     function bounds(atPitch, atYaw) {
@@ -276,7 +279,7 @@
     }
 
     function paperProjection() {
-      const surface = canvas.getBoundingClientRect();
+      const surface = rect(canvas);
       const quad = model.sheetCorners.map(corner => {
         const local = Array.isArray(corner) ? new THREE.Vector3(...corner) : corner.clone();
         const ndc = model.sheet.localToWorld(local).project(camera);

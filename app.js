@@ -2,6 +2,8 @@
   'use strict';
 
   const find = (id) => document.getElementById(id);
+  const landscape=window.CET_MOBILE_LANDSCAPE;
+  const rect=node=>landscape?.rect(node) ?? node.getBoundingClientRect();
   const lessons = window.CET_LISTENING;
   if (!Array.isArray(lessons) || !lessons.length) {
     const message = document.createElement('p');
@@ -289,21 +291,22 @@
 
   function followCue() {
     if (activeCue < 0 || !state.follow || state.mode === 'hidden') return;
-    const row = rows[activeCue].getBoundingClientRect();
-    const header = view.transcriptHeader.getBoundingClientRect();
+    const row = rect(rows[activeCue]);
+    const header = rect(view.transcriptHeader);
     const visibleTop = Math.max(0, header.bottom);
-    const visibleBottom = view.player.getBoundingClientRect().top;
+    const visibleBottom = rect(view.player).top;
     const tallRow = row.height > visibleBottom - header.height - 20;
     if (row.top >= visibleTop - 2 && (row.bottom <= visibleBottom - 8 || (tallRow && row.top <= visibleTop + 12))) return;
-    window.scrollTo({ top: Math.max(0, window.scrollY + row.top - header.height - 10), behavior: 'instant' });
+    const scroller=landscape?.scroller ?? document.scrollingElement;
+    scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + row.top - header.height - 10), behavior: 'instant' });
   }
 
   function updateWaveSize() {
-    const rect = view.canvas.getBoundingClientRect();
+    const {width,height}=rect(view.canvas);
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    waveResolution = { width: rect.width, height: rect.height, ratio };
-    view.canvas.width = Math.round(rect.width * ratio);
-    view.canvas.height = Math.round(rect.height * ratio);
+    waveResolution = { width, height, ratio };
+    view.canvas.width = Math.round(width * ratio);
+    view.canvas.height = Math.round(height * ratio);
     if (lesson) paintWave(currentAudioTime());
   }
 

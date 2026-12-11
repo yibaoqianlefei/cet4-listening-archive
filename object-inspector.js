@@ -2,17 +2,20 @@
   'use strict';
 
   function create({object,dialog,canvas,button,roomCamera,roomCanvas,roomScene,invalidate,
-    makePreview=()=>object.clone(),preparePreview=()=>{},freeOrbit=false,restPitch=0,displayTilt=null,onActivate}){
+    makePreview=source=>source.clone(),preparePreview=()=>{},freeOrbit=false,restPitch=0,displayTilt=null,onActivate}){
     const T=window.THREE;
+    const landscape=window.CET_MOBILE_LANDSCAPE;
+    const rect=node=>landscape?.rect(node) ?? node.getBoundingClientRect();
+    const point=event=>landscape?.point(event.clientX,event.clientY) ?? {x:event.clientX,y:event.clientY};
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-    const bounds=new T.Box3().setFromObject(object);
-    const center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3());
-    const fitSize=size.clone(),previewHome=new T.Vector3();
+    const bounds=new T.Box3();
+    const center=new T.Vector3(),size=new T.Vector3(),fitSize=new T.Vector3(),previewHome=new T.Vector3();
     const pose=new T.Euler(0,0,0,'YXZ');
     const minPitch=freeOrbit?-1.16:-.47,maxPitch=freeOrbit?.95:.47;
     let zoom=1;
     const mode='cubic-bezier(.24,.72,.29,1)';
     let renderer, inspectCamera, inspectScene, pivot, preview, drag=null, flight=null, frame=0, origin=null;
+    let hidSource=false,returnFocus=null;
 
     function install(){
       if(renderer)return !renderer.getContext().isContextLost();
@@ -25,26 +28,41 @@
       inspectScene.environment=roomScene.environment;
       inspectScene.environmentIntensity=.38;
       inspectCamera=new T.PerspectiveCamera(37,1,.02,10);
-      preview=makePreview();
-      preview.visible=true;
+      pivot=new T.Group();
+      inspectScene.add(pivot,new T.HemisphereLight(0xfffaf0,0xd6d5cd,1.88));
+      const key=new T.DirectionalLight(0xffefd9,1.45);
+      key.position.set(-2,3,5);
+      inspectScene.add(key);
+      return true;
+    }
+    function updatePreview(){
+      if(!preview){
+        preview=makePreview(object);
+        preview.visible=true;
+        pivot.add(preview);
+      }
+      bounds.getCenter(center);
+      bounds.getSize(size);
+      fitSize.copy(size);
+      pivot.rotation.set(0,0,0);
       object.updateWorldMatrix(true,false);
       object.matrixWorld.decompose(preview.position,preview.quaternion,preview.scale);
       previewHome.copy(preview.position.sub(center));
       if(displayTilt!==null){
         preview.rotation.set(displayTilt,0,0);
         preview.position.set(0,0,0);
+        pivot.updateMatrixWorld(true);
         const displayed=new T.Box3().setFromObject(preview);
         displayed.getSize(fitSize);
         displayed.getCenter(preview.position).negate();
         previewHome.copy(preview.position);
       }
-      pivot=new T.Group();
-      pivot.add(preview);
-      inspectScene.add(pivot,new T.HemisphereLight(0xfffaf0,0xd6d5cd,1.88));
-      const key=new T.DirectionalLight(0xffefd9,1.45);
-      key.position.set(-2,3,5);
-      inspectScene.add(key);
-      return true;
+    }
+    function setObject(next){
+      if(dialog.open || object===next)return;
+      object=next;
+      if(preview)pivot.remove(preview);
+      preview=null;
     }
 
     function draw(){
@@ -82,7 +100,7 @@
     }
     function sourcePose(){
       roomCamera.updateMatrixWorld();
-      const r=roomCanvas.getBoundingClientRect(),p=center.clone().project(roomCamera);
+      const r=rect(roomCanvas),p=center.clone().project(roomCamera);
       if(p.z<-1 || p.z>1 || Math.abs(p.x)>1.15 || Math.abs(p.y)>1.15)return null;
       const top=center.clone(),bottom=center.clone();
       top.y=bounds.max.y;bottom.y=bounds.min.y;
@@ -105,7 +123,7 @@
     }
     function sourceTransform(){
       if(!origin)return {transform:'scale(.94)',opacity:0};
-      const r=canvas.getBoundingClientRect();
+      const r=rect(canvas);
       const modelHeight=(displayTilt===null?size.y:fitSize.y)*r.height*inspectCamera.zoom/(2*Math.tan(inspectCamera.fov*Math.PI/360)*inspectCamera.position.z);
       const scale=T.MathUtils.clamp(origin.height/modelHeight,.04,1.35);
       return {transform:`translate(${origin.x-r.left-r.width/2}px,${origin.y-r.top-r.height/2}px) scale(${scale})`,opacity:.9};
@@ -143,14 +161,17 @@
       };
     }
 
-    function open(){
-      if(dialog.open || bounds.isEmpty() || !install())return false;
+    function open({fromRoom=true}={}){
+      if(dialog.open || !object || bounds.setFromObject(object).isEmpty() || !install())return false;
+      updatePreview();
       preparePreview(preview);
       zoom=1;
-      origin=sourcePose();
+      origin=fromRoom?sourcePose():null;
       pose.set(origin?.pitch ?? restPitch,origin?.yaw ?? 0,0,'YXZ');
+      returnFocus=document.activeElement;
       dialog.showModal();
-      object.visible=false;
+      hidSource=fromRoom && object.visible;
+      if(hidSource)object.visible=false;
       resize();
       invalidate();
       animate(false);
@@ -158,12 +179,14 @@
     }
     function restore(){
       cancelFlight();
-      const wasHidden=!object.visible;
-      object.visible=true;
+      if(hidSource){
+        object.visible=true;
+        invalidate();
+      }
+      hidSource=false;
       drag=null;
       origin=null;
       dialog.removeAttribute('data-returning');
-      if(wasHidden)invalidate();
     }
     function close(){
       if(!dialog.open || dialog.hasAttribute('data-returning'))return;
@@ -175,7 +198,10 @@
     function abort(){
       restore();
       if(dialog.open)dialog.close();
-      roomCanvas.focus({preventScroll:true});
+      const previousDialog=returnFocus?.closest('dialog');
+      const target=previousDialog?.open && returnFocus.isConnected?returnFocus:roomCanvas;
+      target.focus({preventScroll:true});
+      returnFocus=null;
     }
 
     new ResizeObserver(resize).observe(canvas);
@@ -187,20 +213,23 @@
     canvas.addEventListener('pointerdown',event=>{
       if(flight || drag || !event.isPrimary || event.button!==0)return;
       canvas.setPointerCapture(event.pointerId);
-      drag={id:event.pointerId,x:event.clientX,y:event.clientY,downX:event.clientX,downY:event.clientY,tap:true};
+      const {x,y}=point(event);
+      drag={id:event.pointerId,x,y,downX:x,downY:y,tap:true};
     });
     canvas.addEventListener('pointermove',event=>{
       if(drag?.id!==event.pointerId || flight)return;
-      if(Math.hypot(event.clientX-drag.downX,event.clientY-drag.downY)>6)drag.tap=false;
-      pose.y+=(event.clientX-drag.x)*.008;
-      pose.x=T.MathUtils.clamp(pose.x+(event.clientY-drag.y)*.006,minPitch,maxPitch);
-      drag.x=event.clientX;drag.y=event.clientY;
+      const {x,y}=point(event);
+      if(Math.hypot(x-drag.downX,y-drag.downY)>6)drag.tap=false;
+      pose.y+=(x-drag.x)*.008;
+      pose.x=T.MathUtils.clamp(pose.x+(y-drag.y)*.006,minPitch,maxPitch);
+      drag.x=x;drag.y=y;
       draw();
     });
     if(onActivate)canvas.addEventListener('pointerup',event=>{
-      if(flight || drag?.id!==event.pointerId || !drag.tap || Math.hypot(event.clientX-drag.downX,event.clientY-drag.downY)>6)return;
-      const rect=canvas.getBoundingClientRect(),ray=new T.Raycaster();
-      ray.setFromCamera(new T.Vector2((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2),inspectCamera);
+      const {x,y}=point(event);
+      if(flight || drag?.id!==event.pointerId || !drag.tap || Math.hypot(x-drag.downX,y-drag.downY)>6)return;
+      const surface=rect(canvas),ray=new T.Raycaster();
+      ray.setFromCamera(new T.Vector2((x-surface.left)/surface.width*2-1,1-(y-surface.top)/surface.height*2),inspectCamera);
       const [hit]=ray.intersectObject(preview,true);
       if(hit){abort();onActivate(hit);}
     });
@@ -230,7 +259,7 @@
       zoom=T.MathUtils.clamp(zoom*Math.exp(-event.deltaY*.0012),.75,2.25);
       resize();
     },{passive:false});
-    return {open,abort,bounds,draw,framePart,get preview(){return preview;}};
+    return {open,abort,setObject,bounds,draw,framePart,get preview(){return preview;}};
   }
   window.CET_OBJECT_INSPECTOR={create};
 })();

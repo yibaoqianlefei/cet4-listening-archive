@@ -400,7 +400,8 @@
   function moveFocus() {
     const target = $("#question-text") || $(".empty h3");
     if (target) { target.tabIndex = -1; target.focus({preventScroll:true}); }
-    if (area.getBoundingClientRect().top < 0) area.scrollIntoView({block:"start"});
+    const bounds=window.CET_MOBILE_LANDSCAPE?.rect(area) ?? area.getBoundingClientRect();
+    if (bounds.top < 0) area.scrollIntoView({block:"start"});
   }
   function moveQuestion(s, offset) {
     s.at = Math.max(0, Math.min(s.list.length, s.at + offset));

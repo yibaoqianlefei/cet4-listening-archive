@@ -26,7 +26,7 @@ h2,h3,p { margin: 0; }
   position: relative;
   width: 100%;
   height: 100vh;
-  height: 100dvh;
+  height: var(--landscape-height,100dvh);
 }
 .shelf-view {
   position:absolute; inset:0; overflow:hidden;
@@ -107,9 +107,9 @@ h2,h3,p { margin: 0; }
 .room-inspector[data-returning]::backdrop { animation:inspector-backdrop-out .36s ease both; }
 @keyframes inspector-backdrop-in { from { opacity:0; } to { opacity:1; } }
 @keyframes inspector-backdrop-out { from { opacity:1; } to { opacity:0; } }
-.room-inspector-canvas { width:min(84vw,660px); height:min(77dvh,680px); display:block; touch-action:none; cursor:grab; }
+.room-inspector-canvas { width:min(calc(.84 * var(--landscape-width,100vw)),660px); height:min(77dvh,680px); display:block; touch-action:none; cursor:grab; }
 .room-inspector-canvas:active { cursor:grabbing; }
-#book-canvas { width:min(92vw,800px); height:min(81dvh,740px); cursor:pointer }
+#book-canvas { width:min(calc(.92 * var(--landscape-width,100vw)),800px); height:min(81dvh,740px); cursor:pointer }
 #book-canvas:active { cursor:grabbing }
 #book-canvas:focus-visible { outline:none }
 #book-canvas:focus-visible + #book-hint { text-decoration:underline; text-underline-offset:3px }
@@ -144,6 +144,38 @@ h2,h3,p { margin: 0; }
 #artwork-status:empty { visibility:hidden; }
 @media(max-height:510px) { .room-inspector-canvas { height:min(65dvh,680px); } }
 @media(hover:none) { .room-inspector-escape { display:none; } }
+@media (orientation:landscape) and (max-height:600px) and (any-pointer:coarse),
+  (orientation:portrait) and (max-width:600px) and (pointer:coarse) and (hover:none) {
+  .room,.room-inspector {
+    --phone-top:max(7px,calc(var(--landscape-safe-top,env(safe-area-inset-top)) + 4px));
+    --phone-right:max(8px,calc(var(--landscape-safe-right,env(safe-area-inset-right)) + 4px));
+    --phone-bottom:max(6px,calc(var(--landscape-safe-bottom,env(safe-area-inset-bottom)) + 4px));
+    --phone-left:max(8px,calc(var(--landscape-safe-left,env(safe-area-inset-left)) + 4px));
+  }
+  #room-weather { top:var(--phone-top); right:var(--phone-right); width:108px; padding-left:8px; gap:3px; }
+  #room-weather select { min-height:36px; width:0; flex:1; margin-right:3px; padding-inline:3px; }
+  #room-controls { top:var(--phone-top); right:calc(var(--phone-right) + 113px); gap:4px; }
+  #room-controls button { min-height:38px; padding-inline:7px; font-size:12px; }
+  #room-controls button::before { width:5px; height:5px; margin-right:3px; }
+  .review-entries { top:calc(var(--phone-top) + 44px); right:var(--phone-right); display:flex; gap:4px; }
+  .review-entries a { padding:7px; font-size:12px; }
+  #room-map { top:var(--phone-top); left:var(--phone-left); }
+  #room-map[open] { width:clamp(122px,calc(.4 * var(--landscape-height,100dvh)),174px); }
+  #room-map summary { min-height:34px; padding:5px 7px; gap:6px; }
+  #room-map svg { padding:4px 6px 3px; }
+  .room-inspector-canvas,#book-canvas {
+    align-self:start;
+    margin-top:var(--phone-top);
+    height:calc(var(--landscape-height,100dvh) - var(--phone-top) - var(--phone-bottom) - 64px);
+  }
+  .room-inspector-return { top:var(--phone-top); right:var(--phone-right); }
+  .room-inspector-actions,#book-writing-link { bottom:calc(var(--phone-bottom) + 16px); }
+  .room-inspector-hint { bottom:var(--phone-bottom); }
+  .room-inspector-actions button { min-height:37px; padding-inline:10px; }
+  #book-writing-link { min-height:37px; }
+  #furniture-name { align-self:center; font-size:16px; }
+  #artwork-status { bottom:calc(var(--phone-bottom) + 58px); }
+}
 @media(prefers-reduced-motion:reduce) {
   .room-inspector::backdrop,.room-inspector[data-returning]::backdrop { animation:none; }
 }

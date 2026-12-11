@@ -2,10 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="stylesheet" href="mobile-landscape.css">
+  <script defer src="mobile-landscape.js"></script>
   <meta name="theme-color" content="#4a6e48">
   <title>听力档案室 · 四六级真题</title>
   <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="room-layout.css">
   <link rel="stylesheet" href="packet-profile.css">
   <link rel="stylesheet" href="paper-surface.css">
   <script defer src="paper-handoff.js"></script>
@@ -35,6 +38,9 @@
   <script defer src="room-weather.js"></script>
   <script defer src="desk-lamp-model.js"></script>
   <script defer src="room-lamp.js"></script>
+  <script defer src="room-layout.js"></script>
+  <script defer src="room-layout-scene.js"></script>
+  <script defer src="room-layout-view.js"></script>
   <script defer src="bedroom.js"></script>
   <script defer src="object-inspector.js"></script>
   <script defer src="artwork-view.js"></script>
@@ -45,7 +51,7 @@
 </head>
 <body>
   <main class="room" aria-label="听力档案室">
-    <p id="shelf-help" class="sr-only">拖动环顾卧室，方向键或 WASD 移动，按住 Ctrl 下蹲，空格跳跃，Home 键到书柜前。选择平面图上的书桌或床头柜，双击或连点两下抽面开合各层。双击书桌上的讲义进入近景，点击书页学习翻译，点击目录中的写作范文学习作文。双击衣柜移门或嵌拉手可滑开、合上。双击书柜门或抽屉开合，双击档案盒取出。双击床头画或花瓶可取下观察。点击右床头柜上的台灯或「台灯」按钮可切换台灯。双击门旁开关或吸顶灯可切换房间照明。滚轮或双指可缩放。</p>
+    <p id="shelf-help" class="sr-only">拖动环顾卧室，方向键或 WASD 移动，按住 Ctrl 下蹲，空格跳跃，Home 键到书柜前。选择平面图上的书桌或床头柜，双击或连点两下抽面开合各层。双击书桌上的讲义进入近景，点击书页学习翻译，点击目录中的写作范文学习作文。双击衣柜移门或嵌拉手可滑开、合上。双击书柜门或抽屉开合，双击档案盒取出。双击床头画或花瓶可取下观察。双击或连点两下右床头柜上的台灯、线控开关或「台灯」按钮即可开关台灯。用键盘聚焦「台灯」按钮后，按 Enter 或空格即可切换。双击门旁开关或吸顶灯可切换房间照明。滚轮或双指可缩放。</p>
     <div class="shelf-view" id="cabinet-stage">
       <canvas id="cabinet-canvas" tabindex="0" aria-label="卧室与听力书柜" aria-describedby="shelf-help"></canvas>
     </div>
@@ -59,7 +65,7 @@
     <div id="room-controls" hidden>
       <button type="button" data-archive-sound aria-pressed="false" hidden>音效</button>
       <button id="room-light-toggle" type="button" aria-pressed="false" title="双击开启吸顶灯">吸顶灯</button>
-      <button id="desk-lamp-toggle" type="button" aria-pressed="false" title="开启台灯">台灯</button>
+      <button id="desk-lamp-toggle" type="button" aria-pressed="false" title="双击开启台灯">台灯</button>
     </div>
     <p id="room-loading" role="status">正在打开卧室…</p>
     <nav class="review-entries" aria-label="四级专项复习">
@@ -69,6 +75,7 @@
     <details id="room-map" open hidden>
       <summary title="展开或收起平面图">卧室平面图<small aria-hidden="true">↑ 北</small><span aria-hidden="true">⌃</span></summary>
       <svg role="group" aria-label="卧室平面导航。上方为北，圆点是你的位置，扇形是当前视野。选择家具可切换机位。"></svg>
+      <button type="button" class="room-layout-entry" id="room-layout-open" aria-haspopup="dialog">布置与仓库</button>
     </details>
     <p id="cabinet-status" class="sr-only" role="status">双击可开合上部玻璃门、中部抽屉和下部柜门。</p>
     <section id="unavailable" hidden><p>当前无法显示三维柜体，可选择试卷进入练习。</p></section>
@@ -86,6 +93,7 @@
     <div class="room-inspector-actions" id="artwork-actions">
       <button id="artwork-change" type="button">更换图片</button>
       <button id="artwork-reset" type="button" hidden>恢复默认</button>
+      <button id="artwork-store" type="button">放入仓库</button>
       <input id="artwork-file" type="file" accept="image/*" hidden>
     </div>
     <p id="artwork-status" role="status"></p>
@@ -94,13 +102,24 @@
   </dialog>
 
   <dialog class="room-inspector" id="vase-inspector" aria-label="观察白瓷花瓶" aria-describedby="vase-hint">
-    <button type="button" class="detail-control room-inspector-return" id="vase-return" aria-label="放回床头柜" autofocus><span class="close-icon" aria-hidden="true"></span></button>
+    <button type="button" class="detail-control room-inspector-return" id="vase-return" aria-label="关闭花瓶预览" autofocus><span class="close-icon" aria-hidden="true"></span></button>
     <canvas class="room-inspector-canvas" id="vase-canvas" tabindex="0" aria-label="可旋转的立体花瓶"></canvas>
     <div class="room-inspector-actions">
       <button id="vase-bouquet" type="button" aria-pressed="false">查看空瓶</button>
+      <button id="vase-store" type="button">放入仓库</button>
     </div>
     <p class="room-inspector-hint" id="vase-hint">拖动旋转<span class="room-inspector-escape"> · 滚轮缩放 · Esc 放回</span></p>
     <p class="sr-only">也可用方向键旋转，Home 键回正。</p>
+  </dialog>
+
+  <dialog class="room-inspector" id="furniture-inspector" aria-labelledby="furniture-name">
+    <button type="button" class="detail-control room-inspector-return" id="furniture-return" aria-label="关闭模型预览" autofocus><span class="close-icon" aria-hidden="true"></span></button>
+    <canvas class="room-inspector-canvas" id="furniture-canvas" tabindex="0" aria-label="可旋转的立体家具模型"></canvas>
+    <div class="room-inspector-actions">
+      <h2 id="furniture-name"></h2>
+      <button id="furniture-store" type="button">放入仓库</button>
+    </div>
+    <p class="room-inspector-hint">拖动旋转 · 滚轮缩放</p>
   </dialog>
 
   <dialog id="collection" aria-labelledby="collection-title">

@@ -2,6 +2,9 @@
   'use strict';
 
   const get = id => document.getElementById(id);
+  const landscape = window.CET_MOBILE_LANDSCAPE;
+  const rect = node => landscape?.rect(node) ?? node.getBoundingClientRect();
+  const point = event => landscape?.point(event.clientX,event.clientY) ?? {x:event.clientX,y:event.clientY};
   const dialog = get('opening');
   const packet = get('packet');
   const face = get('packet-object');
@@ -159,7 +162,7 @@
     const actualBox = source.yaw !== undefined || source.box === true;
     const fromPitch = Math.max(-pitchLimit, Math.min(pitchLimit, Number(source.pitch) || 0));
     const fromYaw = Number.isFinite(source.yaw) ? source.yaw : (actualBox ? 12 : 0);
-    const host = packet.getBoundingClientRect();
+    const host = rect(packet);
     const assembly = face.querySelector('.box-assembly');
     const fallbackWidth = assembly.offsetWidth;
     const fallbackHeight = assembly.offsetHeight;
@@ -237,8 +240,8 @@
 
   function pullLength() {
     if (view?.isActive()) return view.pullLength();
-    const box = grip.getBoundingClientRect();
-    const available = document.documentElement.clientWidth - (box.left + box.width / 2) - 8;
+    const box = rect(grip);
+    const available = (landscape?.width ?? document.documentElement.clientWidth) - (box.left + box.width / 2) - 8;
     return Math.max(38, Math.min(packet.clientWidth * .53, available));
   }
 
@@ -281,7 +284,7 @@
     leaving = false;
     setPull(0, 0);
     fillContents(selected);
-    const source = sourceRect ?? button?.getBoundingClientRect();
+    const source = sourceRect ?? (button ? rect(button) : null);
     dialog.showModal();
     document.body.classList.add('viewing');
     button?.classList.add('picked');
@@ -324,7 +327,7 @@
       if (t < 1) fallbackMotion = requestAnimationFrame(frame);
       else fallbackMotion = requestAnimationFrame(() => {
         if (signal.aborted) return;
-        const { left, right, top, bottom, width, height } = sheet.getBoundingClientRect();
+        const { left, right, top, bottom, width, height } = rect(sheet);
         done({ rect: { left, top, width, height }, quad: [
           { x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom },
         ] });
@@ -434,12 +437,14 @@
 
   face.addEventListener('pointerdown', event => {
     if (entry || leaving || drag || rotation || !event.isPrimary || event.button !== 0) return;
-    rotation = { id: event.pointerId, x: event.clientX, y: event.clientY, pitch, yaw, moved: false };
+    const {x,y}=point(event);
+    rotation = { id: event.pointerId, x, y, pitch, yaw, moved: false };
   });
   face.addEventListener('pointermove', event => {
     if (!rotation || rotation.id !== event.pointerId) return;
-    const dx = event.clientX - rotation.x;
-    const dy = event.clientY - rotation.y;
+    const {x,y}=point(event);
+    const dx = x - rotation.x;
+    const dy = y - rotation.y;
     if (!rotation.moved) {
       if (Math.hypot(dx, dy) < 5) return;
       rotation.moved = true;
@@ -482,13 +487,13 @@
     event.preventDefault();
     cancelAnimationFrame(settling);
     setPull(0, 0);
-    drag = { id: event.pointerId, start: event.clientX, length: pullLength() };
+    drag = { id: event.pointerId, start: point(event).x, length: pullLength() };
     packet.classList.add('dragging');
     grip.setPointerCapture(event.pointerId);
   });
   grip.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
-    setPull((event.clientX - drag.start) / drag.length, drag.length);
+    setPull((point(event).x - drag.start) / drag.length, drag.length);
     if (fraction > .035 && !drag.sounded) {
       window.CET_SOUND?.play('sleeve');
       drag.sounded = true;

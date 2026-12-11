@@ -1,0 +1,81 @@
+:root {
+  --landscape-width:100dvw;
+  --landscape-height:100dvh;
+  --landscape-left:0px;
+  --landscape-top:0px;
+  --landscape-safe-top:env(safe-area-inset-top,0px);
+  --landscape-safe-right:env(safe-area-inset-right,0px);
+  --landscape-safe-bottom:env(safe-area-inset-bottom,0px);
+  --landscape-safe-left:env(safe-area-inset-left,0px);
+}
+.mobile-landscape-scroll { display:contents; }
+
+html.phone-rotated {
+  --landscape-safe-top:env(safe-area-inset-right,0px);
+  --landscape-safe-right:env(safe-area-inset-bottom,0px);
+  --landscape-safe-bottom:env(safe-area-inset-left,0px);
+  --landscape-safe-left:env(safe-area-inset-top,0px);
+  overflow:hidden;
+  overscroll-behavior:none;
+}
+html.phone-rotated body {
+  box-sizing:border-box;
+  position:fixed;
+  top:var(--landscape-top);
+  left:calc(var(--landscape-left) + var(--landscape-height));
+  width:var(--landscape-width);
+  height:var(--landscape-height);
+  margin:0;
+  padding:0;
+  overflow:hidden;
+  transform-origin:0 0;
+  transform:rotate(90deg);
+}
+html.phone-rotated .mobile-landscape-scroll {
+  position:absolute;
+  inset:0;
+  display:block;
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+html.phone-rotated body:has(.player:not([hidden])) .mobile-landscape-scroll {
+  padding-bottom:calc(64px + var(--landscape-safe-bottom));
+  scroll-padding-bottom:calc(64px + var(--landscape-safe-bottom));
+}
+html.phone-rotated body > .room,
+html.phone-rotated body > main > canvas,
+html.phone-rotated body:has(> main > canvas) > main {
+  min-height:0;
+  height:var(--landscape-height);
+}
+
+/* Modal dialogs use the browser's top layer and do not inherit the body's transform. */
+html.phone-rotated dialog:modal {
+  position:fixed;
+  inset:var(--landscape-top) auto auto calc(var(--landscape-left) + var(--landscape-height));
+  box-sizing:border-box;
+  margin:0;
+  transform-origin:0 0;
+  transform:rotate(90deg) translate(calc((var(--landscape-width) - 100%) / 2),
+    calc((var(--landscape-height) - 100%) / 2));
+  max-width:var(--landscape-width);
+  max-height:var(--landscape-height);
+}
+html.phone-rotated dialog.room-inspector:modal,
+html.phone-rotated dialog#opening:modal {
+  width:var(--landscape-width);
+  height:var(--landscape-height);
+}
+html.phone-rotated dialog.room-layout:modal {
+  --layout-side-inset:max(6px,calc(var(--landscape-safe-left) + 3px),calc(var(--landscape-safe-right) + 3px));
+  --layout-block-inset:max(6px,calc(var(--landscape-safe-top) + 3px),calc(var(--landscape-safe-bottom) + 3px));
+  width:calc(var(--landscape-width) - 2 * var(--layout-side-inset));
+  height:calc(var(--landscape-height) - 2 * var(--layout-block-inset));
+}
+html.phone-rotated dialog#collection {
+  width:min(610px,calc(var(--landscape-width) - 30px));
+  max-height:min(calc(var(--landscape-height) * .85),690px);
+}
+html.phone-rotated dialog.exam-confirm {
+  width:min(380px,calc(var(--landscape-width) - 28px));
+}

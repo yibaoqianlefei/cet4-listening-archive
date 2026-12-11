@@ -5,6 +5,8 @@
   if (!Array.isArray(lessons) || !lessons.length) return;
 
   const find = (id) => document.getElementById(id);
+  const scrollTop=()=>(window.CET_MOBILE_LANDSCAPE?.scroller ?? document.scrollingElement)
+    .scrollTo({top:0,behavior:'instant'});
   const audio = find('exam-audio');
   const practiceAudio = find('audio');
   const practicePlayer = document.querySelector('.player');
@@ -97,7 +99,7 @@
     find('exam-view').hidden = !exam;
     find('mode-practice').setAttribute('aria-pressed', String(!exam));
     find('mode-exam').setAttribute('aria-pressed', String(exam));
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    scrollTop();
   }
 
   function renderPhase() {
@@ -258,7 +260,7 @@
     }
     results();
     renderPhase();
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    scrollTop();
     find('exam-result-title').focus({ preventScroll: true });
   }
 
@@ -299,7 +301,7 @@
     phase = 'ready';
     renderPhase();
     showError();
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    scrollTop();
     find('exam-start').focus({ preventScroll: true });
   });
   confirm.addEventListener('close', () => {

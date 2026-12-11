@@ -131,7 +131,8 @@
     const T=window.THREE;
     const storageKey='cet-study-desk-lamp-v1';
     const button=document.querySelector('#desk-lamp-toggle');
-    const {scene:model,bulbMaterial,lightOrigin,lightTarget,switchRocker}=window.CET_DESK_LAMP_MODEL.create();
+    const {scene:model,bulbMaterial,reflectorMaterial,lightOrigin,lightTarget,switchRocker}=
+      window.CET_DESK_LAMP_MODEL.create();
     nightstand.updateWorldMatrix(true,false);
     const top=new T.Box3().setFromObject(nightstand.getObjectByName('top'));
     const mount=top.getCenter(new T.Vector3());
@@ -147,7 +148,8 @@
     });
     const bounds=new T.Box3().setFromObject(model);
 
-    const spot=new T.SpotLight(0xffd59b,1.8,1.05,.52,.72,2);
+    // A fully feathered cone puts the brightest part on the usable surface of the nightstand.
+    const spot=new T.SpotLight(0xffddba,2.55,1.16,.68,1,2);
     spot.name='Bedside task light';
     spot.position.set(0,0,0);
     spot.visible=false;
@@ -157,18 +159,35 @@
     spot.shadow.camera.near=.027;
     spot.shadow.normalBias=.0015;
     spot.shadow.bias=-.0002;
+    spot.shadow.radius=2.2;
     lightOrigin.add(spot);
 
-    let on=false,invalidate,announce;
-    const actionLabel=()=>on?'关闭台灯':'开启台灯';
+    // A weak, short-range fill approximates the light reflected by the top and bedding.
+    const bounced=new T.PointLight(0xffcb9e,.085,.71,2);
+    bounced.name='Bedside reflected light';
+    bounced.visible=false;
+    bounced.position.lerpVectors(lightOrigin.position,lightTarget.position,.55);
+    bounced.position.z+=.035;
+    lightOrigin.parent.add(bounced);
+
+    let on=false,available=true,invalidate,announce;
+    const actionLabel=()=>!available?'台灯已放入仓库':on?'双击关闭台灯':'双击开启台灯';
     function sync(){
-      spot.visible=on;
-      bulbMaterial.emissiveIntensity=on?2.85:0;
+      const lit=on && available;
+      spot.visible=bounced.visible=lit;
+      bulbMaterial.emissiveIntensity=lit?2.2:0;
+      reflectorMaterial.emissiveIntensity=lit?.46:0;
       switchRocker.rotation.z=on?.115:-.115;
-      button.setAttribute('aria-pressed',String(on));
+      button.disabled=!available;
+      button.setAttribute('aria-pressed',String(lit));
       button.title=actionLabel();
     }
+    function setAvailable(value){
+      available=value;
+      sync();
+    }
     function toggle(){
+      if(!available)return;
       on=!on;
       sync();
       announce(on?'台灯已开启。':'台灯已关闭。');
@@ -176,14 +195,19 @@
       try{localStorage.setItem(storageKey,on?'on':'off');}catch{}
       invalidate();
     }
-    function connect(requestDraw,onStatus){
+    function connect(requestDraw,onStatus,confirmTap){
       invalidate=requestDraw;
       announce=onStatus;
       try{on=localStorage.getItem(storageKey)==='on';}catch{}
       sync();
-      button.addEventListener('click',toggle);
+      button.addEventListener('click',event=>{
+        if(event.detail===0){
+          confirmTap(null,event);
+          toggle();
+        }else if(confirmTap('desk-lamp-button',event))toggle();
+      });
     }
-    return {bounds,connect,toggle,actionLabel};
+    return {model,bounds,connect,toggle,actionLabel,setAvailable};
   }
   window.CET_ROOM_LAMP={create,createDeskLamp};
 })();

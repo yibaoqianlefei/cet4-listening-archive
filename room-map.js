@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  function create(plan,camera,select) {
+  function create(plan,camera,select,layout) {
     const details=document.querySelector('#room-map'),svg=details.querySelector('svg');
     const ns='http://www.w3.org/2000/svg';
     function el(tag,attrs,parent=svg){
@@ -33,7 +33,11 @@
     line(`M${door.x} ${d-door.width} A${door.width} ${door.width} 0 0 1 ${end} ${d}`,'#859181',15,{'stroke-dasharray':'48 34'});
     rect(door.x-13,d-door.width,32,door.width,'#737d6c');
 
-    for(const [name,[x,y,width,height]] of Object.entries(plan.items)){
+    const furniture=el('g',{'aria-hidden':'true'});
+    function drawFurniture(name,[x,y,width,height],owner){
+      const rect=(x,y,width,height,fill,extra={})=>el('rect',{x,y,width,height,fill,...extra},owner);
+      const line=(data,color,width,extra={})=>el('path',{d:data,fill:'none',stroke:color,
+        'stroke-width':width,'stroke-linejoin':'round',...extra},owner);
       const rx=x+width,by=y+height;
       if(name==='bed'){
         rect(x,y,width,height,'#b6a18b',{...edge,rx:44});
@@ -51,6 +55,7 @@
         rect(x,y,width,height,'#b59a7e',edge);
         rect(x+31,y+55,width-62,height-83,'#c8b399',edge);
         line(`M${x+width/2} ${y+56} V${by-30}`,wood,17);
+        line(`M${x+65} ${y+46} H${rx-65}`,wood,24);
       }else if(name==='desk'){
         rect(x,y,width,height,'#e2d4ba',{...edge,rx:28});
         rect(x+392,y+404,32,442,'#555951',{rx:9});
@@ -62,12 +67,7 @@
       }else{
         rect(x,y,width,height,'#c2bbb7',{stroke:'#89807c','stroke-width':17,rx:16});
         line(`M${x+24} ${by-28} V${y+24} H${rx-24} V${by-28}`,'#89807c',17);
-        if(name==='nightE')el('circle',{cx:x+width/2+50,cy:y+height*.46,r:75,fill:'#353934'});
       }
-    }
-    for(const [key,caption] of [['closet','衣柜'],['bed','床'],['desk','书桌'],['bookcase','书柜']]){
-      const [x,y,width,height]=plan.items[key],cx=x+width/2,cy=y+height*(key==='bed'?.54:.5);
-      el('text',{x:cx,y:cy,class:'map-label',transform:key==='closet'||key==='desk'?`rotate(-90 ${cx} ${cy})`:''}).textContent=caption;
     }
     const scaleY=d+370;
     line(`M0 ${scaleY-64} v64 h1000 v-64 M500 ${scaleY} v-53`,shell,20);
@@ -76,21 +76,69 @@
     const wedge=el('path',{class:'map-view-cone',fill:'url(#map-sight)'},group);
     const pointer=el('path',{d:'M-68 -78 L0 -235 L68 -78 Z',fill:'#a14627',stroke:'#fff9ed','stroke-width':16},group);
     const dot=el('circle',{r:94,fill:'#aa4726',stroke:'#fffaf1','stroke-width':34},group);
-    const destinations=[
-      [0,'床',plan.items.bed],[7,'书桌',plan.items.desk],[5,'衣柜',plan.items.closet],
-      [4,'书柜',plan.items.bookcase],
-      [1,'窗边',[w-115,wy,wall+115,win.width]],
-      [6,'房门',[door.x,d-190,door.width,wall+190]],
-      [8,'左床头柜',plan.items.nightW],[9,'右床头柜',plan.items.nightE]
-    ];
-    for(const [index,name,[x,y,width,height]] of destinations){
-      const hit=el('rect',{x,y,width,height,fill:'transparent',class:'map-destination',tabindex:0,role:'button','aria-label':'查看'+name});
+    const targets=el('g',{});
+    function destination(index,name,[x,y,width,height],transform=''){
+      const hit=el('rect',{x,y,width,height,transform,fill:'transparent',class:'map-destination',
+        tabindex:0,role:'button','aria-label':'查看'+name},targets);
       el('title',{},hit).textContent='查看'+name;
       hit.addEventListener('click',e=>select(index,e.detail>0));
       hit.addEventListener('keydown',e=>{
         if(e.key==='Enter'||e.key===' '){e.preventDefault();select(index);}
       });
     }
+
+    function objectTransform(item){
+      if(!item)return '';
+      const {placement,home}=item;
+      const dx=placement.x-home.x,dz=placement.z-home.z;
+      if(dx===0 && dz===0 && placement.turn===0)return '';
+      return `translate(${dx} ${dz}) rotate(${placement.turn*90} ${home.x} ${home.z})`;
+    }
+    function objectPoint(item,x,z){
+      if(!item)return [x,z];
+      const {placement,home}=item,angle=placement.turn*Math.PI/2;
+      const dx=x-home.x,dz=z-home.z;
+      return [placement.x+dx*Math.cos(angle)-dz*Math.sin(angle),
+        placement.z+dx*Math.sin(angle)+dz*Math.cos(angle)];
+    }
+    function syncFurniture(){
+      const items=new Map((layout?.list()??[]).map(item=>[item.id,item]));
+      furniture.replaceChildren();
+      targets.replaceChildren();
+      for(const [id,box] of Object.entries(plan.items)){
+        const item=items.get(id);
+        if(item && !item.placement)continue;
+        drawFurniture(id,box,el('g',{transform:objectTransform(item),'data-map-item':id},furniture));
+      }
+      const lamp=items.get('deskLamp');
+      if(!lamp || lamp.placement){
+        const [x,y,width,height]=plan.items.nightE;
+        const [cx,cy]=objectPoint(lamp,x+width/2+50,y+height*.46);
+        el('circle',{cx,cy,r:75,fill:'#353934','data-map-item':'deskLamp'},furniture);
+      }
+      for(const [id,caption] of [['closet','衣柜'],['bed','床'],['desk','书桌'],['bookcase','书柜']]){
+        const item=items.get(id);
+        if(item && !item.placement)continue;
+        const [x,y,width,height]=plan.items[id];
+        const [cx,cy]=objectPoint(item,x+width/2,y+height*(id==='bed'?.54:.5));
+        const sideways=(Number(id==='closet'||id==='desk')+(item?.placement.turn??0))%2;
+        el('text',{x:cx,y:cy,class:'map-label',transform:sideways?`rotate(-90 ${cx} ${cy})`:''},furniture)
+          .textContent=caption;
+      }
+      for(const [index,name,id] of [[0,'床','bed'],[7,'书桌','desk'],[5,'衣柜','closet'],[4,'书柜','bookcase'],
+        [1,'窗边'],[6,'房门'],[8,'左床头柜','nightW'],[9,'右床头柜','nightE']]){
+        if(!id){
+          const bounds=index===1?[w-115,wy,wall+115,win.width]:[door.x,d-190,door.width,wall+190];
+          destination(index,name,bounds);
+          continue;
+        }
+        const item=items.get(id);
+        if(!item || item.placement)destination(index,name,plan.items[id],objectTransform(item));
+      }
+    }
+    layout?.subscribe(syncFurniture);
+    syncFurniture();
+
     const left=new THREE.Vector3(), right=new THREE.Vector3(),center=new THREE.Vector3();
     function angle(ray,x){
       // Use the optical center row so downward head tilt does not shift the plan-view bearing.

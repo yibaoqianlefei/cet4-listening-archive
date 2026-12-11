@@ -100,7 +100,7 @@
       }
       return {changed,speed};
     }
-    return {bounds,doors,toggle,tick};
+    return {root:cabinet,bounds,doors,toggle,tick};
   }
   window.CET_WARDROBE={install:installWardrobe};
 })();

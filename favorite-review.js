@@ -101,7 +101,7 @@
   window.CET_COLLECTION={measure(){
     render();
     dialog.classList.add('measuring');
-    const rect=dialog.getBoundingClientRect();
+    const rect=window.CET_MOBILE_LANDSCAPE?.rect(dialog) ?? dialog.getBoundingClientRect();
     dialog.classList.remove('measuring');
     return rect;
   },open(from){

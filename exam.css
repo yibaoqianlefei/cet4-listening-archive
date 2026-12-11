@@ -97,3 +97,27 @@
   .exam-answer-card { position: static; padding-left: 0; border-left: 0; scroll-margin-top: 120px; }
   .exam-map { margin-top: 6px; }
 }
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px),
+  (pointer: coarse) and (hover:none) and (orientation: portrait) and (max-width: 500px) {
+  .exam-active { padding-bottom: max(4px,var(--landscape-safe-bottom,env(safe-area-inset-bottom,0px))); }
+  .exam-view { padding-block: 10px 12px; }
+  .exam-statusbar { gap: 5px 12px; padding-block: 5px; margin-bottom: 8px; }
+  .exam-status-content { flex-basis: 0; gap: 10px; }
+  .exam-time { width: clamp(70px,calc(.14 * var(--landscape-width,100vw)),130px); }
+  .exam-card-link { display: none; }
+  .exam-layout {
+    grid-template-columns: minmax(0,1fr) clamp(142px,calc(.25 * var(--landscape-width,100vw)),195px);
+    grid-template-areas: "paper card";
+    gap: 13px;
+  }
+  .exam-answer-card {
+    position: sticky;
+    top: 62px;
+    max-height: calc(var(--landscape-height,100dvh) - 70px - var(--landscape-safe-bottom,env(safe-area-inset-bottom,0px)));
+    padding-left: 8px;
+    border-left: 1px solid var(--line);
+    overflow: auto;
+  }
+  .exam-question { scroll-margin-top: 66px; }
+}

@@ -94,3 +94,14 @@ textarea { min-height:88px; resize:vertical }
   .brand p { font-size:.76rem }
   .question { padding:13px 0 }
 }
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px),
+  (pointer: coarse) and (hover:none) and (orientation: portrait) and (max-width: 500px) {
+  .topbar-inner { grid-template-columns: minmax(0,1fr) auto }
+  .study-mode { grid-area: 2 / 1 / auto / -1 }
+  .topbar-actions { grid-column: 2; max-width: none; flex-wrap: wrap; justify-content: end; gap: 4px 9px }
+  .topbar-actions .library-toggle { min-height: 30px }
+  .mobile-topic { min-width: 0 }
+  .mobile-topic select { min-width: 0; max-width: 80% }
+  .question { padding-block: 10px }
+}

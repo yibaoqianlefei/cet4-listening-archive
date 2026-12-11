@@ -116,7 +116,8 @@
         if(signal.aborted)return clean();
         began??=now;
         const t=clamp((now-began)/960);
-        const mix=smooth((t-.035)/.965), W=innerWidth,H=innerHeight;
+        const mix=smooth((t-.035)/.965), landscape=window.CET_MOBILE_LANDSCAPE;
+        const W=landscape?.rotated?landscape.width:innerWidth,H=landscape?.rotated?landscape.height:innerHeight;
         const scale=Math.max((W+4)/width,(H+4)/height);
         const dest=rectCorners(targetRect || {left:(W-width*scale)/2,top:(H-height*scale)/2,width:width*scale,height:height*scale});
         const points=startQuad.map((p,i)=>({x:p.x+(dest[i].x-p.x)*mix,y:p.y+(dest[i].y-p.y)*mix}));
