@@ -129,13 +129,8 @@
         fill(c,'#f6f1e6',-150,0,span+300,2750);
         const datum=2750-1130;
         fill(c,i===0?'#819ca7':'#b5c2be',-150,datum,span+300,2750-datum);
-        // Bed wall: a vertical blue field, a cut terracotta disc and four
-        // ink lines. The centre stays quiet behind the movable framed print.
         if(i===0){
           fill(c,'#e8dfc9',0,0,1110,datum);
-          disc(c,'#bb563a',1110,1025,344);
-          fill(c,'#294861',754,1025,356,595);
-          for(let n=0;n<4;n++)fill(c,'#283a42',1135+n*42,1025,14,595);
           fill(c,'#dfd4b9',3390,0,810,datum);
           fill(c,'#24465c',3390,0,34,datum);
           fill(c,'#c69443',3424,0,70,datum);
@@ -143,10 +138,6 @@
           fill(c,'#e6decd',0,0,1660,datum);
           fill(c,'#294458',1660,0,42,datum);
           fill(c,'#d09c44',1702,0,88,datum);
-          disc(c,'#d39d47',3210,datum,506);
-          fill(c,'#2e4a5c',3210,datum-506,265,506);
-          for(let n=0;n<5;n++)fill(c,'#313c40',3502+n*42,datum-506,12,506);
-          fill(c,'#b5c2be',-150,datum,span+300,2750-datum);
         }else if(i===2){
           fill(c,'#e8dfc9',0,0,630,datum);
           fill(c,'#b85438',2610,0,62,datum);
