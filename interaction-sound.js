@@ -6,7 +6,7 @@
   const storageKey = 'listening-archive/sound';
   let enabled = true, context, master;
   const buffers = new Map(), voices = new Map();
-  let railVoice = null, rainVoice = null, raining = false, rainStopTimer = 0;
+  let railVoice = null, rainVoice = null, entryVoice = null, raining = false, rainStopTimer = 0;
   try { enabled = localStorage.getItem(storageKey) !== 'off'; } catch {}
 
   function sync() {
@@ -27,7 +27,7 @@
       }
       if (context.state === 'running') syncRain();
       else context.resume().then(syncRain, () => {});
-    } catch { /* A blocked audio device must never interrupt taking a paper. */ }
+    } catch { /* A blocked audio device must never interrupt room interaction. */ }
   }
   for (const type of ['pointerdown', 'pointerup', 'keydown', 'click']) document.addEventListener(type, unlock, { capture: true });
   function silence() {
@@ -35,6 +35,8 @@
     voices.clear();
     if (railVoice) fadeOut(railVoice);
     railVoice = null;
+    if (entryVoice) fadeOut(entryVoice);
+    entryVoice = null;
     stopRain(.075);
   }
   for (const button of controls) button.addEventListener('click', () => {
@@ -52,10 +54,6 @@
   window.addEventListener('pagehide', silence);
   sync();
 
-  // The long carton, sleeve and sheet gestures are shaped bands of friction.
-  const materials = {
-    carton: [.48, 1500, .24], sleeve: [.42, 2050, .22], sheet: [.54, 3200, .24]
-  };
   function switchClip(turnedOn){
     const rate=context.sampleRate;
     const clip=context.createBuffer(1,Math.ceil(.072*rate),rate);
@@ -105,6 +103,31 @@
     }
     return clip;
   }
+  // Short metal contacts and the longer low resonance of a full-size timber leaf.
+  // Mix the recorded transients with a synthesized body at the recording sample rate.
+  function entryClip(kind) {
+    const swing=kind==='entrySwing',shut=kind==='entryShut',rate=24000;
+    const clip=context.createBuffer(1,Math.ceil(rate*(swing?1.2:shut?.48:.22)),rate);
+    const pcm=clip.getChannelData(0);
+    const strike=swing?null:buffer(shut?'woodShut':'doorRelease')?.getChannelData(0);
+    const decay=(t,k)=>t<0?0:(1-Math.exp(-t*1700))*Math.exp(-k*t);
+    let bass=0,mid=0,air=0;
+    for(let i=0;i<pcm.length;i++){
+      const t=i/rate,white=Math.random()*2-1;
+      bass+=.036*(white-bass);mid+=.23*(white-mid);air+=.64*(white-air);
+      if(swing){
+        const edge=Math.min(1,i/180,(pcm.length-1-i)/180);
+        pcm[i]=edge*(.27*bass+.068*(mid-bass)+.009*Math.sin(2*Math.PI*(273*t+.65*Math.sin(14*t))));
+      }else{
+        const k=t-(shut?.042:.085);
+        const latch=(.36*(air-mid)+.13*Math.sin(2*Math.PI*1360*k))*decay(k,95);
+        const body=shut?(.36*Math.sin(2*Math.PI*86*t)+.19*Math.sin(2*Math.PI*148*t)+.38*bass)*decay(t,15)
+          :(.15*Math.sin(2*Math.PI*460*t)+.24*mid)*decay(t,56);
+        pcm[i]=Math.tanh(.73*(strike?.[i]||0)+latch+body);
+      }
+    }
+    return clip;
+  }
   function buffer(kind) {
     if (buffers.has(kind)) return buffers.get(kind);
     const recording = window.CET_CABINET_FOLEY?.[kind];
@@ -119,6 +142,11 @@
       buffers.set(kind, clip);
       return clip;
     }
+    if(kind==='entryLatch'||kind==='entrySwing'||kind==='entryShut'){
+      const clip=entryClip(kind);
+      buffers.set(kind,clip);
+      return clip;
+    }
     if(kind==='lightSwitchOn'||kind==='lightSwitchOff'){
       const clip=switchClip(kind==='lightSwitchOn');
       buffers.set(kind,clip);
@@ -129,23 +157,7 @@
       buffers.set(kind, clip);
       return clip;
     }
-    if (!materials[kind]) return null;
-    const [length, cutoff, volume] = materials[kind];
-    const rate = context.sampleRate, clip = context.createBuffer(1, Math.ceil(length * rate), rate);
-    const pcm = clip.getChannelData(0);
-    let smooth = 0, slow = 0, modulation = 0;
-    for (let i = 0; i < pcm.length; i++) {
-      const t = i / rate, phase = t / length, white = Math.random() * 2 - 1;
-      modulation += .0015 * (white - modulation);
-      smooth += (1 - Math.exp(-2 * Math.PI * cutoff / rate)) * (white - smooth);
-      slow += (1 - Math.exp(-2 * Math.PI * cutoff * .17 / rate)) * (smooth - slow);
-      const swell = Math.sin(Math.PI * phase) ** .8;
-      const flutter = kind === 'sheet' ? .45 + .55 * Math.sin(phase * 12 + .6) ** 2 : 1;
-      const friction = (smooth - slow) * swell * flutter * (1 + modulation * 9);
-      pcm[i] = volume * 1.9 * friction;
-    }
-    buffers.set(kind, clip);
-    return clip;
+    return null;
   }
   function startVoice(kind, loop = false) {
     const clip = buffer(kind);
@@ -188,7 +200,7 @@
     if (!canPlay()) return;
     const previous = voices.get(kind);
     // Simultaneously closing both doors of a pair should sound like one contact.
-    if (previous && context.currentTime - previous.start < (kind === 'boxHover' ? .18 : .10)) return;
+    if (previous && context.currentTime - previous.start < .10) return;
     if (previous) fadeOut(previous);
     const voice = startVoice(kind);
     if (voice) voices.set(kind, voice);
@@ -206,6 +218,17 @@
     const amount = Math.min(1, speed / 1.4), now = context.currentTime;
     railVoice.volume.gain.setTargetAtTime(.84 * amount, now, .035);
     railVoice.source.playbackRate.setTargetAtTime(.77 + .28 * amount, now, .05);
+  }
+  function entryMotion(speed){
+    if(speed<.045||!canPlay()){
+      if(entryVoice)fadeOut(entryVoice,.055);
+      entryVoice=null;
+      return;
+    }
+    entryVoice ||= startVoice('entrySwing',true);
+    const level=Math.min(1,speed),now=context.currentTime;
+    entryVoice.volume.gain.setTargetAtTime(.84*level,now,.028);
+    entryVoice.source.playbackRate.setTargetAtTime(.79+.24*level,now,.038);
   }
   function stopRain(duration) {
     clearTimeout(rainStopTimer);
@@ -234,5 +257,5 @@
       rainStopTimer = setTimeout(() => stopRain(.025), 650);
     }
   }
-  window.CET_SOUND = { play, drawerMotion, setRain, silence };
+  window.CET_SOUND = { play, drawerMotion, entryMotion, setRain, silence };
 })();

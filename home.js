@@ -1,15 +1,9 @@
 (() => {
   'use strict';
-  const { papers, collection } = window.CET_CATALOG;
   const canvas = document.getElementById('cabinet-canvas');
   const status = document.getElementById('cabinet-status');
   const fallback = document.getElementById('unavailable');
-  let cabinet = null;
   let previousTap = null;
-  function openBook(section) {
-    location.assign(section==='writing' ? 'writing.html' : 'translation.html');
-  }
-
   function clearTaps() { previousTap = null; }
 
   function confirmTap(key, event) {
@@ -34,27 +28,11 @@
     document.getElementById('room-controls').hidden = !available;
     fallback.hidden = available;
     canvas.classList.toggle('unavailable', !available);
-    if (!available && !fallback.querySelector('a')) {
-      for (const entry of document.querySelectorAll('.review-entries a')) {
-        fallback.append(entry.cloneNode(true));
-      }
-      for (const paper of papers) {
-        const link = document.createElement('a');
-        link.href = 'practice.html?paper=' + encodeURIComponent(paper.id);
-        link.textContent = paper.format.name + ' · ' + paper.label;
-        fallback.append(link);
-      }
-    }
-  }
-
-  function takePaper(id) {
-    const paper = id===collection.id ? collection : papers.find(item=>item.id===id);
-    if (paper) cabinet.take(id, origin=>window.CET_PACKET.open(paper,canvas,origin),
-      ()=>window.CET_PACKET.prepare?.(paper));
+    if(!available)document.getElementById('walk-stick').hidden=true;
   }
   async function start() {
-    cabinet = await window.CET_CABINET_VIEW.create({
-      canvas, papers, onTake:takePaper, onRead:openBook, confirmTap, clearTaps,
+    await window.CET_CABINET_VIEW.create({
+      canvas, confirmTap, clearTaps,
       onAvailability:showAvailability, onStatus:text=>{status.textContent=text;}
     });
     showAvailability(true);
@@ -63,12 +41,5 @@
     showAvailability(false);
     console.warn('3D cabinet unavailable', error);
   });
-  const opening=document.getElementById('opening'), review=document.getElementById('collection');
-  function returnBox() {
-    if(!opening.open && !review.open) cabinet?.putBack();
-  }
-  opening.addEventListener('close',returnBox);
-  review.addEventListener('close',returnBox);
   window.addEventListener('blur',clearTaps);
-  window.addEventListener('pageshow',event=>{if(event.persisted)returnBox();});
 })();

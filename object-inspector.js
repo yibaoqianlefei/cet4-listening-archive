@@ -2,7 +2,7 @@
   'use strict';
 
   function create({object,dialog,canvas,button,roomCamera,roomCanvas,roomScene,invalidate,
-    makePreview=source=>source.clone(),preparePreview=()=>{},freeOrbit=false,restPitch=0,displayTilt=null,onActivate}){
+    makePreview=source=>source.clone(),preparePreview=()=>{},freeOrbit=false,restPitch=0,displayTilt=null,onActivate,viewPose}){
     const T=window.THREE;
     const landscape=window.CET_MOBILE_LANDSCAPE;
     const rect=node=>landscape?.rect(node) ?? node.getBoundingClientRect();
@@ -12,7 +12,7 @@
     const center=new T.Vector3(),size=new T.Vector3(),fitSize=new T.Vector3(),previewHome=new T.Vector3();
     const pose=new T.Euler(0,0,0,'YXZ');
     const minPitch=freeOrbit?-1.16:-.47,maxPitch=freeOrbit?.95:.47;
-    let zoom=1;
+    let zoom=1,homePitch=restPitch,homeYaw=0,homeZoom=1;
     const mode='cubic-bezier(.24,.72,.29,1)';
     let renderer, inspectCamera, inspectScene, pivot, preview, drag=null, flight=null, frame=0, origin=null;
     let hidSource=false,returnFocus=null;
@@ -22,7 +22,6 @@
       try{
         renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
       }catch{return false;}
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
       renderer.toneMapping=T.ACESFilmicToneMapping;
       inspectScene=new T.Scene();
       inspectScene.environment=roomScene.environment;
@@ -68,18 +67,25 @@
     function draw(){
       if(!dialog.open || !renderer || renderer.getContext().isContextLost())return;
       pivot.rotation.copy(pose);
+      // Tilt a free-orbit view around the screen's horizontal axis after turning it.
+      if(viewPose?.(object))pivot.rotation.order='XYZ';
       renderer.render(inspectScene,inspectCamera);
     }
     function resize(){
       if(!dialog.open || !renderer || renderer.getContext().isContextLost())return;
       const w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w || !h)return;
-      renderer.setSize(w,h,false);
+      const ratio=Math.max(1,Math.min(Math.max(1.5,window.devicePixelRatio||1),2.25,Math.sqrt(4000000/(w*h))));
+      renderer.setDrawingBufferSize(w,h,ratio);
       inspectCamera.aspect=w/h;
       const half=Math.tan(inspectCamera.fov*Math.PI/360);
       const width=freeOrbit?Math.hypot(fitSize.x,fitSize.z):fitSize.x;
       const depth=freeOrbit?width:fitSize.z;
       inspectCamera.position.z=Math.max(fitSize.y/2,width/(2*inspectCamera.aspect))/(half*.86)+depth/2;
+      if(viewPose?.(object)){
+        const halfHeight=(fitSize.y*Math.cos(homePitch)+depth*Math.abs(Math.sin(homePitch)))/2;
+        inspectCamera.position.z=Math.max(inspectCamera.position.z,halfHeight*homeZoom/(half*.92)+depth/2);
+      }
       inspectCamera.zoom=zoom;
       inspectCamera.updateProjectionMatrix();
       draw();
@@ -137,7 +143,7 @@
       const from=activeStyle ? {transform:activeStyle.transform,opacity:activeStyle.opacity} : null;
       cancelFlight();
       const source=sourceTransform(),centered={transform:'none',opacity:1};
-      const toPitch=leaving?(origin?.pitch ?? restPitch):restPitch,toYaw=leaving?(origin?.yaw ?? 0):0;
+      const toPitch=leaving?(origin?.pitch ?? homePitch):homePitch,toYaw=leaving?(origin?.yaw ?? homeYaw):homeYaw;
       const fromPitch=pose.x,fromYaw=pose.y;
       const arc=Math.atan2(Math.sin(toYaw-fromYaw),Math.cos(toYaw-fromYaw));
       const duration=leaving?360:540;
@@ -165,9 +171,12 @@
       if(dialog.open || !object || bounds.setFromObject(object).isEmpty() || !install())return false;
       updatePreview();
       preparePreview(preview);
-      zoom=1;
+      const view=viewPose?.(object);
+      homePitch=view?.pitch??restPitch;
+      homeYaw=view?.yaw??0;
+      zoom=homeZoom=view?.zoom??1;
       origin=fromRoom?sourcePose():null;
-      pose.set(origin?.pitch ?? restPitch,origin?.yaw ?? 0,0,'YXZ');
+      pose.set(origin?.pitch ?? homePitch,origin?.yaw ?? homeYaw,0,'YXZ');
       returnFocus=document.activeElement;
       dialog.showModal();
       hidSource=fromRoom && object.visible;
@@ -247,7 +256,7 @@
         case 'ArrowRight':pose.y+=.14;break;
         case 'ArrowUp':pose.x=Math.max(minPitch,pose.x-.10);break;
         case 'ArrowDown':pose.x=Math.min(maxPitch,pose.x+.10);break;
-        case 'Home':pose.set(restPitch,0,0,'YXZ');zoom=1;resize();break;
+        case 'Home':pose.set(homePitch,homeYaw,0,'YXZ');zoom=homeZoom;resize();break;
         default:return;
       }
       event.preventDefault();

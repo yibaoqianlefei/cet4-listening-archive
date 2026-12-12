@@ -6,22 +6,61 @@
     'drawer-left':'左抽屉','drawer-right':'右抽屉',
     'lower-left':'左下柜门','lower-right':'右下柜门'
   };
-  const radians = Math.PI / 180;
   const clamp = (n,a,b) => Math.min(b,Math.max(a,n));
-  const ease = (n) => n*n*(3-2*n);
-  // Zero starting velocity and acceleration, with a small residual velocity for the close-up handoff.
-  function carry(t,endSpeed) {
-    return t*t*t*(10-15*t+6*t*t+endSpeed*(-4+7*t-3*t*t));
+
+  function createCurtainControl({curtains,weather,reduced,clearTaps,requestDraw,onStatus}){
+    const button=document.querySelector('#curtain-toggle');
+    const storageKey='cet-bedroom-curtains';
+    let open=true;
+    try{open=localStorage.getItem(storageKey)!=='closed';}catch{}
+    let level=Number(open),from=level,started=null,duration=0;
+    function apply(value){
+      level=value;
+      curtains.setOpening(value);
+      weather.setCurtainOpening(value);
+    }
+    function syncButton(){
+      button.setAttribute('aria-pressed',String(open));
+      button.title=open?'合上窗帘':'拉开窗帘';
+    }
+    function toggle(){
+      clearTaps();
+      open=!open;
+      // A reversal starts at the last displayed fold position and travels
+      // only the remaining distance, even during a weather transition.
+      from=level;
+      duration=Math.max(180,1200*Math.abs(Number(open)-level));
+      started=performance.now();
+      syncButton();
+      try{localStorage.setItem(storageKey,open?'open':'closed');}catch{}
+      onStatus('窗帘'+(reduced.matches?'已':'正在')+(open?'拉开。':'合上。'));
+      requestDraw();
+    }
+    function tick(time){
+      if(started===null)return false;
+      const t=reduced.matches?1:clamp((time-started)/duration,0,1);
+      const weight=t*t*(3-2*t);
+      apply(t===1?Number(open):from+(Number(open)-from)*weight);
+      if(t===1)started=null;
+      return true;
+    }
+    apply(level);
+    syncButton();
+    button.hidden=false;
+    button.addEventListener('click',toggle);
+    const bounds=new window.THREE.Box3().setFromObject(curtains.group).expandByScalar(.08);
+    return {bounds,tick,toggle,actionLabel:()=>'双击'+button.title,
+      get moving(){return started!==null;},get opening(){return level;}};
   }
 
-  async function create({canvas,papers,onTake,onRead,onStatus,onAvailability,confirmTap,clearTaps}) {
+  async function create({canvas,onStatus,onAvailability,confirmTap,clearTaps}) {
     const T=window.THREE, spec=window.CET_CABINET_MODEL;
     if (!T || !spec) throw new Error('柜体模型未加载');
     const mobile=window.CET_MOBILE_LANDSCAPE;
     const screenRect=()=>mobile?.rect(canvas) ?? canvas.getBoundingClientRect();
     const screenPoint=(x,y)=>mobile?.point(x,y) ?? {x,y};
     const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1,2));
+    const coarse=matchMedia('(any-pointer:coarse)');
     renderer.outputColorSpace=T.SRGBColorSpace;
     renderer.setClearColor(0xffffff,0);
     renderer.shadowMap.enabled=true;
@@ -31,28 +70,25 @@
     const scene=new T.Scene();
     const camera=new T.PerspectiveCamera(36,1,.01,100);
     const model=new T.ObjectLoader().parse(spec.model);
-    const {roomSurfaces,wardrobe,roomDrawers,weather,artwork,vase,lamp,deskLamp,layoutScene}=
+    const {entryDoor,roomSurfaces,wardrobe,roomDrawers,weather,curtains,slidingWindow,artwork,vase,lamp,deskLamp,layoutScene}=
       await window.CET_BEDROOM.install(scene,renderer,model);
     const roomPlan=window.CET_BEDROOM_DATA.plan,{layout}=layoutScene;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const updateMap=window.CET_ROOM_MAP.create(roomPlan,camera,(i,clicked)=>{
       if(clicked && !blocked())canvas.focus({preventScroll:true});
       nav.select(i);
-    },layout);
-    let frame=0;
-    let extraction=null;
-    let stored=null;
+    },layout,entryDoor);
+    let frame=0,weatherTimer=0;
     let drag=null;
     let middleZoom=null;
     const touches=new Map();
     const framing=new T.Vector2();
     let enabled=true;
     let viewWidth=0, viewHeight=0;
-    let hoverPointer=null;
-    const blocked=()=>!enabled || Boolean(extraction || stored || document.querySelector('dialog[open]'));
-    const nav=window.CET_BEDROOM.navigation(camera,requestDraw,blocked,resetSelection,centerLens,onStatus,layout);
+    const blocked=()=>!enabled || Boolean(document.querySelector('dialog[open]'));
+    const nav=window.CET_BEDROOM.navigation(camera,requestDraw,blocked,resetSelection,centerLens,onStatus,layout,entryDoor);
     function resetSelection() {
-      clearTaps(); hoverPointer=null; setHover(null);
+      clearTaps();
     }
     function centerLens(amount) {
       if(camera.zoom===1 && !framing.lengthSq())return;
@@ -62,27 +98,15 @@
       if(viewWidth)updateLens();
     }
 
-    function requestDraw() { if (!frame && enabled) frame=requestAnimationFrame(draw); }
+    function requestDraw(){
+      if(weatherTimer){clearTimeout(weatherTimer);weatherTimer=0;}
+      if(!frame && enabled)frame=requestAnimationFrame(draw);
+    }
     const inspection={roomCamera:camera,roomCanvas:canvas,roomScene:scene,invalidate(){
       renderer.shadowMap.needsUpdate=true;
       requestDraw();
     }};
     const artworkView=window.CET_ARTWORK_VIEW.create({artwork,...inspection});
-    const book=roomSurfaces.find(mesh=>mesh.userData.translationBook).parent;
-    const bookView=window.CET_OBJECT_INSPECTOR.create({
-      ...inspection,object:book,dialog:document.querySelector('#book-inspector'),
-      canvas:document.querySelector('#book-canvas'),button:document.querySelector('#book-return'),
-      displayTilt:1.18,
-      onActivate(hit){
-        const row=hit?.object.userData.writingRow;
-        const uv=hit?.uv;
-        const writing=row && uv && uv.x>=row[0] && uv.x<=row[2] && uv.y>=row[1] && uv.y<=row[3];
-        onRead(writing?'writing':'translation');
-      }
-    });
-    document.querySelector('#book-writing-link').addEventListener('click',event=>{
-      if(!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)bookView.abort();
-    });
     const vaseDialog=document.querySelector('#vase-inspector');
     const bouquetButton=document.querySelector('#vase-bouquet');
     let bouquet;
@@ -112,11 +136,24 @@
     });
     const furnitureDialog=document.querySelector('#furniture-inspector');
     const furnitureName=document.querySelector('#furniture-name');
+    const previewTop=layoutScene.object('desk').getObjectByName('frame-top').material.clone();
+    previewTop.aoMap=null;
     const furnitureView=window.CET_OBJECT_INSPECTOR.create({
       ...inspection,dialog:furnitureDialog,canvas:document.querySelector('#furniture-canvas'),
       button:document.querySelector('#furniture-return'),freeOrbit:true,restPitch:.18,
+      viewPose(object){
+        if(object===layoutScene.object('bed'))return {pitch:.36,yaw:-.59-object.parent.rotation.y,zoom:coarse.matches?1.12:1.35};
+        if(object===layoutScene.object('chair'))return {pitch:.22,yaw:-1.02-object.parent.rotation.y,zoom:1};
+        return null;
+      },
       makePreview(object){
         const copy=object.clone();
+        object.userData.upgradePreview?.(copy);
+        // Desk accessories live on independent pivots and are absent from this preview.
+        if(object===layoutScene.object('desk')){
+          const top=copy.getObjectByName('frame-top');
+          top.material=previewTop;
+        }
         const lights=[];
         copy.traverse(child=>{if(child.isLight)lights.push(child);});
         for(const light of lights)light.removeFromParent();
@@ -138,6 +175,12 @@
         furnitureName.textContent=item.label;
         furnitureView.setObject(layoutScene.object(id));
       }
+      if(view===furnitureView){
+        const arrange=document.querySelector('#furniture-arrange');
+        arrange.hidden=!item.placement;
+        arrange.textContent=item.initiallyStored?'布置物品':item.spaces?(id==='bookcase'?'抽屉与层板':'台面与抽屉'):'移动布置';
+      }
+      if(id==='vase')document.querySelector('#vase-arrange').hidden=!item.placement;
       action.textContent=item.placement?'放入仓库':'取出布置';
       return view.open({fromRoom:fromRoom && Boolean(item.placement)});
     }
@@ -158,6 +201,13 @@
     }
     for(const [id,{view,action}] of views)action.addEventListener('click',()=>inspectorAction(id,view));
     furnitureAction.addEventListener('click',()=>inspectorAction(inspectedFurniture,furnitureView));
+    function arrange(id,view){
+      view.abort();
+      nav.detach();
+      layoutView.arrange(id);
+    }
+    document.querySelector('#vase-arrange').addEventListener('click',()=>arrange('vase',vaseView));
+    document.querySelector('#furniture-arrange').addEventListener('click',()=>arrange(inspectedFurniture,furnitureView));
     document.querySelector('#room-layout-open').addEventListener('click',()=>{
       if(blocked())return;
       resetSelection();nav.detach();layoutView.open();requestDraw();
@@ -189,7 +239,7 @@
       }
     });
 
-    // Thin specular streaks make the transparent pane visible without obscuring the paper labels.
+    // A faint reflection disambiguates the two transparent door panels.
     const reflectCanvas=document.createElement('canvas');reflectCanvas.width=reflectCanvas.height=256;
     const rc=reflectCanvas.getContext('2d'), sheen=rc.createLinearGradient(0,0,256,180);
     [[0,0],[.18,.06],[.3,.19],[.31,.045],[.45,0],[.65,0],[.70,.10],[.72,.04],[1,0]].forEach(([p,a])=>sheen.addColorStop(p,'rgba(255,255,255,'+a+')'));
@@ -225,107 +275,20 @@
       byId.set(item.id,{target:0,value:0,speed:0,acceleration:0,responseRate:6,
         shutCue:item.id.startsWith('upper')?'frameShut':'woodShut',unlatched:false,apply:(v)=>interpolateDoor(item.motionTracks,v)});
     }
-    const collection=window.CET_CATALOG.collection;
-    let drawerBox;
     for (const item of spec.drawers) {
       const node=objects.get(item.uuid);node.userData.targetPart=item.id;
-      if(item.id==='drawer-left') {
-        const size=window.CET_BOX_SIZE, bay=item.interior;
-        const {group}=window.CET_BOX_MODEL.create(T,renderer,collection,size);
-        group.name='collection-box';
-        group.rotation.z=Math.PI/2;
-        const center=new T.Vector3(bay.x,bay.bottom+.0005+size.thickness/2,(bay.backZ+bay.frontZ)/2);
-        group.position.copy(center);group.position.x+=size.height/2;
-        group.traverse(child=>{if(child.isMesh)child.castShadow=child.receiveShadow=true;});
-        node.add(group);
-        drawerBox={group,paper:collection,door:item.id,rest:group.position.clone(),flat:group.quaternion.clone(),
-          center,centerOffset:new T.Vector3(0,size.height/2,0),lift:0};
-      }
       byId.set(item.id,{target:0,value:0,speed:0,acceleration:0,responseRate:5.4,
         isDrawer:true,shutCue:'drawerShut',unlatched:false,apply(v){
         node.position.z=item.closedPosition[2]+v*item.travel;
         for(const rail of item.rails) objects.get(rail.uuid).position.z=rail.closedZ+rail.travelRatio*item.travel*v;
       }});
     }
-    function movePart(id,open,announce=true) {
-      const part=byId.get(id); if (!part) return;
-      const next=Number(open); if(next===part.target)return;
-      if(!open && id.startsWith('upper'))setHover(null);
+    function toggle(id){
+      const part=byId.get(id);
       part.updated=performance.now();
-      part.target=next;
-      if(announce)onStatus(names[id]+(open?'已打开。':'已合上。')+(open&&id.startsWith('upper')?'双击盒脊即可取卷。':''));
+      part.target=1-part.target;
+      onStatus(names[id]+(part.target?'正在打开。':'正在合上。'));
       requestDraw();
-    }
-    const pockets=new Map();
-    const thickness=window.CET_BOX_SIZE.thickness;
-    const spacing=thickness+.007;
-    // Clear the closed glass door's wooden frame and keep a gap at its centre seam.
-    const leftInset=.059;
-    const pickSurface=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide});
-    papers.forEach(paper=>{
-      const bay=spec.clearances.upper.at(-1-paper.shelf);
-      const x=bay.left+leftInset+thickness/2+paper.slot*spacing;
-      const {group}=window.CET_BOX_MODEL.create(T,renderer,paper,window.CET_BOX_SIZE);
-      group.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
-      group.name='packet-'+paper.id;group.userData.paperId=paper.id;
-      const {width,height}=window.CET_BOX_SIZE;
-      // Give the narrow spine a forgiving touch target between adjacent cases.
-      const hitArea=new T.Mesh(new T.PlaneGeometry(spacing-.001,height),pickSurface);
-      hitArea.position.set(0,height/2,width/2+.0004);
-      group.add(hitArea);
-      group.position.set(x,bay.bottom+.0015,bay.frontZ-width/2-.019);
-      model.add(group);
-      pockets.set(paper.id,{group,paper,hitArea,door:x<0?'upper-left':'upper-right',rest:group.position.clone(),lift:0,liftSpeed:0});
-    });
-
-    let hovered=null;
-    let hoverTime=0;
-    let hoverSoundTimer=0;
-    let hoverSounded=false;
-    function setHover(id,fromMouse=false) {
-      const next=pockets.has(id)?id:null;
-      if(hovered!==next) {
-        clearTimeout(hoverSoundTimer);
-        hoverSoundTimer=0;hoverSounded=false;
-        hovered=next;
-        renderer.shadowMap.needsUpdate=true;
-        hoverTime=performance.now();
-        requestDraw();
-      }
-      // Only mouse movement can arm the short brush on the lifted carton.
-      if(fromMouse && next && !hoverSoundTimer && !hoverSounded) {
-        hoverSoundTimer=setTimeout(()=>{
-          hoverSoundTimer=0;
-          if(!enabled || drag || middleZoom || extraction || stored || !hoverPointer || document.hidden)return;
-          const door=byId.get(pockets.get(next).door);
-          if(door.target && door.value>.85 && target(hoverPointer)===next) {
-            window.CET_SOUND?.play('boxHover');
-            hoverSounded=true;
-          }
-        },85);
-      }
-    }
-    function updateHover(time) {
-      const dt=Math.max(0,(time-hoverTime)/1000);
-      hoverTime=time;
-      let moving=false;
-      for(const [id,item] of pockets) {
-        if(item===extraction?.item || item===stored)continue;
-        const goal=id===hovered ? .05 : 0;
-        if(goal===item.lift && item.liftSpeed===0)continue;
-        const k=16, gap=item.lift-goal, decay=Math.exp(-k*dt);
-        const step=item.liftSpeed+k*gap;
-        item.lift=goal+(gap+step*dt)*decay;
-        item.liftSpeed=(item.liftSpeed-k*step*dt)*decay;
-        if(reduced.matches || (Math.abs(item.lift-goal)<.00008 && Math.abs(item.liftSpeed)<.001)) {
-          item.lift=goal;item.liftSpeed=0;
-        } else moving=true;
-        item.group.position.y=item.rest.y+item.lift;
-        // Keep the original bottom edge clickable while the visible case rises.
-        item.hitArea.position.y=(window.CET_BOX_SIZE.height-item.lift)/2;
-        item.hitArea.scale.y=1+item.lift/window.CET_BOX_SIZE.height;
-      }
-      return moving;
     }
 
     function updateLens() {
@@ -339,7 +302,7 @@
       requestDraw();
     }
     function zoomAt(value,x,y,previousX=x,previousY=y) {
-      if(!enabled || extraction || stored || !viewWidth)return;
+      if(!enabled || !viewWidth)return;
       const rect=screenRect();
       const zoom=clamp(value,.6,4);
       if(zoom===camera.zoom)return;
@@ -352,32 +315,64 @@
       const point=offset(x,y),previous=offset(previousX,previousY);
       framing.set(point.x+(framing.x-previous.x)*ratio,point.y+(framing.y-previous.y)*ratio);
       camera.zoom=zoom;
+      zoomChanged=true;
       nav.detach();
       updateLens();
+    }
+    let sharpRatio=1,drawRatio=1,activeRatio=1,motionScale=1,zoomChanged=false;
+    let slowFrames=0,quickFrames=0,lastMotion=0,restoreTimer=0,restorePending=false;
+    function settleView(){
+      if(drawRatio===sharpRatio)return;
+      clearTimeout(restoreTimer);
+      restoreTimer=0;restorePending=true;
+      requestDraw();
+    }
+    function motionResolution(time,moving,continuous){
+      // Measure consecutive active frames only. Gaps spent reading a page or
+      // waiting for a pointer event aren't evidence of GPU load.
+      const gap=time-lastMotion;
+      if(moving){
+        clearTimeout(restoreTimer);restoreTimer=0;restorePending=false;
+        const sample=lastMotion>0 && gap>0 && gap<1500;
+        slowFrames=sample && gap>32?slowFrames+1:0;
+        quickFrames=sample && gap<21?quickFrames+1:0;
+        if(slowFrames>=2 && gap>65)motionScale=.8;
+        else if(slowFrames>=3)motionScale=Math.min(motionScale,.9);
+        else if(quickFrames>=60){
+          motionScale=1;
+          quickFrames=0;
+        }
+        lastMotion=time;
+      }else lastMotion=0;
+      // Never magnify a low-resolution buffer to fill the viewport. Prioritize
+      // native sampling while moving, then supersample the settled view.
+      const ratio=moving?Math.max(1,activeRatio*motionScale):restorePending?sharpRatio:drawRatio;
+      if(drawRatio!==ratio){
+        drawRatio=ratio;
+        renderer.setDrawingBufferSize(viewWidth,viewHeight,drawRatio);
+      }
+      // Pointer-driven draws may have no follow-up frame. Restore inside the
+      // next render so resizing the buffer never blanks a still canvas.
+      if(!continuous && drawRatio<sharpRatio && !restoreTimer){
+        restoreTimer=setTimeout(settleView,140);
+      }
     }
     function fitViewport() {
       const width=canvas.clientWidth,heightInPixels=canvas.clientHeight;
       if(!width || !heightInPixels || (width===viewWidth && heightInPixels===viewHeight))return;
       viewWidth=width;viewHeight=heightInPixels;
-      renderer.setSize(viewWidth,viewHeight,false);
+      const area=viewWidth*viewHeight,dpr=devicePixelRatio||1;
+      const budget=coarse.matches?2400000:4000000;
+      sharpRatio=Math.max(1,Math.min(Math.max(1.5,dpr),2.25,Math.sqrt(budget/area)));
+      activeRatio=Math.max(1,Math.min(dpr,sharpRatio,Math.sqrt(budget*.68/area)));
+      if(activeRatio>sharpRatio*.95)activeRatio=sharpRatio;
+      clearTimeout(restoreTimer);restoreTimer=0;restorePending=false;
+      motionScale=1;drawRatio=activeRatio;lastMotion=slowFrames=quickFrames=0;
+      renderer.setDrawingBufferSize(viewWidth,viewHeight,drawRatio);
       camera.aspect=viewWidth/viewHeight;
       updateLens();
     }
     new ResizeObserver(requestDraw).observe(canvas);
-    function positionRect(item) {
-      const {width,height,thickness}=window.CET_BOX_SIZE;
-      const screen=screenRect();
-      const points=[];
-      for(const x of [-thickness/2,thickness/2])for(const y of [0,height])for(const z of [-width/2,width/2]){
-        const p=item.group.localToWorld(new T.Vector3(x,y,z)).project(camera);
-        points.push([screen.left+(p.x+1)*.5*screen.width,screen.top+(1-p.y)*.5*screen.height]);
-      }
-      const xs=points.map(p=>p[0]), ys=points.map(p=>p[1]);
-      const eye=camera.position.clone().sub(item.group.localToWorld(new T.Vector3(0,height/2,0)));
-      eye.applyQuaternion(item.group.getWorldQuaternion(qa).invert());
-      return {left:Math.min(...xs),top:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys),
-        yaw:Math.atan2(eye.z,eye.x)/radians,pitch:-Math.atan2(eye.y,Math.hypot(eye.x,eye.z))/radians};
-    }
     function advancePart(part,time) {
       if(part.value===part.target && part.speed===0 && part.acceleration===0)return false;
       const dt=Math.max(0,(time-part.updated)/1000);
@@ -409,132 +404,98 @@
       }
       return part.value!==part.target || part.speed!==0 || part.acceleration!==0;
     }
+    // An inactive lamp retains its dirty flag until lit. Camera movement
+    // and changes in brightness do not alter the geometry of a shadow.
+    const shadowLights=[];
+    scene.traverse(light=>{
+      if(!light.isLight || !light.castShadow || !light.shadow)return;
+      light.shadow.autoUpdate=false;
+      shadowLights.push({light,dirty:true});
+    });
+    let lastShadow=-Infinity,shadowFrames=0;
+    function refreshShadows(time,changed,moving){
+      const force=renderer.shadowMap.needsUpdate;
+      const slow=motionScale<1;
+      const due=force || !moving || (++shadowFrames>=(slow?3:2) && time-lastShadow>=(slow?92:42));
+      for(const entry of shadowLights){
+        const {light}=entry;
+        if(changed||force)entry.dirty=true;
+        // Even at night, visible zero-intensity lights bind a depth sampler.
+        // Allocate its first map before allowing this light to skip updates.
+        if(!light.visible || (light.shadow.map && (!entry.dirty || !light.intensity || !due)))continue;
+        light.shadow.needsUpdate=true;
+        renderer.shadowMap.needsUpdate=true;
+        entry.dirty=false;
+      }
+      if(renderer.shadowMap.needsUpdate){lastShadow=time;shadowFrames=0;}
+    }
     function draw(time) {
       frame=0;
       fitViewport();
       const walking=nav.tick(time);
-      const changingWeather=weather.tick(time,camera,!blocked() && !document.hidden);
+      const doorChanged=entryDoor.tick(time,reduced.matches);
+      const clothChanged=curtainControl?.tick(time);
+      const windowChanged=windowControl?.tick(time);
+      const changingWeather=weather.tick(time,camera,!blocked() && !document.hidden && curtainControl?.opening!==0);
       updateMap();
-      let more=updateHover(time);
-      if(lamp.tick(time)){
-        renderer.shadowMap.needsUpdate=true;
-        more=true;
-      }
-      // Recompute the light's depth map only for object motion. Orbiting reuses the last shadow.
-      if(more || extraction || [...byId.values()].some(part=>part.value!==part.target))renderer.shadowMap.needsUpdate=true;
-      let frontsMoving=false;
+      const lampChanged=lamp.tick(time);
+      let frontsMoving=false,frontsChanged=false;
       let drawerSpeed=0;
       for(const part of byId.values()) {
+        if(part.value===part.target && !part.speed && !part.acceleration)continue;
+        frontsChanged=true;
         if(advancePart(part,time))frontsMoving=true;
         if(part.isDrawer)drawerSpeed=Math.max(drawerSpeed,Math.abs(part.speed));
       }
       const sliding=wardrobe.tick(time,reduced.matches);
       const drawerMotion=roomDrawers.tick(time,reduced.matches);
-      if(sliding.changed || drawerMotion.changed){renderer.shadowMap.needsUpdate=true;more=true;}
+      layoutScene.updateDrawers();
+      const geometryChanged=doorChanged || frontsChanged || sliding.changed || drawerMotion.changed || clothChanged || windowChanged;
+      const geometryMoving=entryDoor.moving || frontsMoving || !!sliding.speed || !!drawerMotion.speed || curtainControl?.moving || windowControl?.moving;
       window.CET_SOUND?.drawerMotion(Math.max(drawerSpeed,sliding.speed,drawerMotion.speed));
       if(drawerMotion.shut)window.CET_SOUND?.play('drawerShut');
-      more=more||frontsMoving;
-      if(extraction) {
-        const job=extraction;
-        const fromDrawer=job.item===drawerBox;
-        if(job.departed===null && byId.get(job.item.door).value>=(fromDrawer ? .995 : .96)) {
-          job.departed=time;
-          window.CET_SOUND?.play('carton');
-        }
-        const travel=job.departed===null?0:Math.max(0,time-job.departed);
-        const t=reduced.matches?1:clamp(travel/(fromDrawer?1850:1440),0,1);
-        // Slide straight until the rear of the case clears the front rail, then turn its cover to the reader.
-        const slide=carry(t,.32);
-        const turn=carry(clamp((t-.53)/.47,0,1),.32);
-        const item=job.item;
-        if(fromDrawer) {
-          // First clear the cabinet overhang within the tray's spare depth.
-          // Lift the flat case above the drawer front before carrying it forward and upright.
-          const progress=(a,b)=>ease(clamp((t-a)/(b-a),0,1));
-          if(t>.55 && !job.upright) {
-            job.upright=item.group.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(camera.quaternion).multiply(qa.setFromAxisAngle(new T.Vector3(0,1,0),-Math.PI/2+30*radians));
-          }
-          if(job.upright)item.group.quaternion.slerpQuaternions(item.flat,job.upright,progress(.55,1));
-          const center=item.center;
-          item.group.position.set(center.x*(1-.16*progress(.62,1)),center.y+.163*progress(.16,.45)+.18*progress(.44,1),
-            center.z+.022*progress(0,.16)+.24*progress(.45,.91));
-          item.group.position.sub(va.copy(item.centerOffset).applyQuaternion(item.group.quaternion));
-        } else {
-          const finalLift=Math.max(.048,job.initialLift+.012);
-          item.group.position.set(item.rest.x*(1-.16*turn),item.rest.y+job.initialLift+(finalLift-job.initialLift)*turn,item.rest.z+.48*slide);
-          item.group.rotation.y=job.facing*turn;
-        }
-        if(t>.76){
-          scene.updateMatrixWorld(true);camera.updateMatrixWorld();
-          const rect=positionRect(job.item);
-          const previous=job.lastRect, delta=previous?time-previous.time:0;
-          if(t>=1){
-            if(delta>0) {
-              rect.vx=((rect.left+rect.width/2)-(previous.left+previous.width/2))/delta;
-              rect.vy=((rect.top+rect.height/2)-(previous.top+previous.height/2))/delta;
-              rect.vw=(rect.width-previous.width)/delta;rect.vh=(rect.height-previous.height)/delta;
-              rect.yawVelocity=(rect.yaw-previous.yaw)/delta;rect.pitchVelocity=(rect.pitch-previous.pitch)/delta;
-            }
-            stored=item;extraction=null;
-            // Render the precise outgoing pose that the detail overlay will start from.
-            renderer.render(scene,camera);
-            job.callback(rect);
-            item.group.visible=false;renderer.shadowMap.needsUpdate=true;requestDraw();
-            return;
-          }
-          job.lastRect={...rect,time};
-        }
-        more=true;
-      }
+      const animate=walking || geometryMoving || doorChanged || lampChanged || sliding.changed || drawerMotion.changed;
+      motionResolution(time,walking||geometryMoving||drag?.moved||zoomChanged,animate);
+      zoomChanged=false;
+      refreshShadows(time,geometryChanged,geometryMoving||!!drag?.sash?.from);
       renderer.render(scene,camera);
-      if(more || walking || changingWeather)requestDraw();
+      if(animate)requestDraw();
+      else if(changingWeather&&!frame)weatherTimer=setTimeout(requestDraw,32);
     }
-    function take(id,callback,prepare) {
-      if(extraction || stored || !model.visible || !model.parent?.visible) return;
-      const item=id===collection.id?drawerBox:pockets.get(id);if(!item)return;
-      clearTaps();
-      prepare?.();
-      hoverPointer=null;
-      setHover(null);
-      movePart(item.door,true,false);
-      const localEye=model.worldToLocal(camera.position.clone());
-      const facing=Math.atan2(localEye.x-item.group.position.x,localEye.z-item.group.position.z)-Math.PI/2+34*radians;
-      extraction={item,callback,departed:null,initialLift:item.lift,facing:Math.atan2(Math.sin(facing),Math.cos(facing))};
-      onStatus('正在取出 '+item.paper.label+'。');requestDraw();
-    }
-    function putBack() {
-      const item=stored||extraction?.item;
-      if(!item)return;
-      stored=null;extraction=null;item.group.visible=true;item.group.position.copy(item.rest);
-      if(item===drawerBox)item.group.quaternion.copy(item.flat);
-      else {
-        item.group.rotation.y=0;
-        item.lift=0;item.liftSpeed=0;item.hitArea.position.y=window.CET_BOX_SIZE.height/2;item.hitArea.scale.y=1;
-      }
-      renderer.shadowMap.needsUpdate=true;
-      clearTaps();
-      onStatus('档案盒已归位。双击盒脊可再次取卷。');requestDraw();
-    }
-    function toggle(id) { if(!extraction&&!stored&&byId.has(id))movePart(id,!byId.get(id).target); }
     const ray=new T.Raycaster(),mouse=new T.Vector2();
     function visibleHit({object}){
       for(let node=object;node;node=node.parent)if(!node.visible)return false;
       return true;
     }
-    function target(event) {
-      if(nav.travelling)return null;
+    function pointRay(event,captured=false){
       const r=screenRect(),p=screenPoint(event.clientX,event.clientY);
-      if(!r.width || !r.height || p.x<r.left || p.x>r.left+r.width || p.y<r.top || p.y>r.top+r.height)return null;
+      if(!r.width || !r.height)return false;
+      if(!captured && (p.x<r.left || p.x>r.left+r.width || p.y<r.top || p.y>r.top+r.height))return false;
       mouse.set((p.x-r.left)/r.width*2-1,1-(p.y-r.top)/r.height*2);
       camera.updateMatrixWorld();ray.setFromCamera(mouse,camera);
+      return true;
+    }
+    function target(event) {
+      if(nav.travelling || !pointRay(event))return null;
       const hit=ray.intersectObject(model,true).find(visibleHit);
-      if(!hit && !layoutScene.intersects(ray.ray) && !lamp.bounds.some(bounds=>ray.ray.intersectsBox(bounds)))return null;
-      // Only the first visible room surface can receive input.
+      if(!hit && !ray.ray.intersectsBox(entryDoor.bounds) && !layoutScene.intersects(ray.ray) && !lamp.bounds.some(bounds=>ray.ray.intersectsBox(bounds)) &&
+         !(curtainControl && ray.ray.intersectsBox(curtainControl.bounds)) &&
+         !(windowControl && ray.ray.intersectsBox(windowControl.bounds)))return null;
+      // A pull seen through an overlapping clear pane still belongs to the
+      // rear sash. Cloth and all other solid surfaces stop the pointer.
       ray.far=hit?Math.max(0,hit.distance-.001):Infinity;
-      const surface=ray.intersectObjects(roomSurfaces,false).find(visibleHit);
+      const contacts=ray.intersectObjects(roomSurfaces,false);
       ray.far=Infinity;
+      let surface=contacts.find(visibleHit);
+      if(surface?.object.userData.windowGlass){
+        const solid=contacts.find(point=>!point.object.userData.windowGlass && visibleHit(point));
+        if(solid?.object.userData.windowSash)surface=solid;
+      }
       if(surface){
-        if(surface.object.userData.translationBook)return 'translation-book';
+        if(surface.object.userData.entryDoor)return 'entry-door';
+        if(surface.object.userData.curtain)return 'curtains';
+        const side=surface.object.userData.windowSash;
+        if(side && windowControl)return curtainControl?.opening===0?'curtains':'sash/'+side;
         const {wallArt,roomVase,roomLight,wardrobeId,roomDrawer,layoutItem}=surface.object.userData;
         if(roomLight)return roomLight;
         if(wallArt)return 'wall-art';
@@ -543,35 +504,40 @@
       }
       if(!hit)return null;
       for(let o=hit.object;o;o=o.parent) {
-        if(o===drawerBox.group)return byId.get(drawerBox.door).value>.35?collection.id:drawerBox.door;
         const part=o.userData.targetPart || o.userData.archiveMovingId;
         if(part && byId.has(part))return part;
-        if(o.userData.paperId)return o.userData.paperId;
       }
       return 'layout/bookcase';
     }
-    function updatePointerHover(position,fromMouse=false) {
+    function updatePointerHover(position) {
       const hit=target(position);
       canvas.style.cursor=hit?'pointer':'grab';
-      canvas.title=hit==='desk-lamp'?deskLamp.actionLabel():hit==='translation-book'?'双击近看四级复习讲义':'';
+      canvas.title=hit==='desk-lamp'?deskLamp.actionLabel():'';
+      if(hit==='entry-door')canvas.title=entryDoor.actionLabel();
+      if(hit==='curtains')canvas.title=curtainControl.actionLabel();
+      if(hit?.startsWith('sash/')){
+        canvas.style.cursor='ew-resize';
+        canvas.title=windowControl.actionLabel(hit.slice(5));
+      }
       if(hit?.startsWith('layout/'))canvas.title='双击查看模型';
-      setHover(hit,fromMouse);
     }
     canvas.addEventListener('pointerdown',e=>{
       if(e.pointerType==='touch'){
         touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
-        hoverPointer=null;
-        setHover(null);
       }
-      if(e.button===1 && enabled && !extraction && !stored){
+      if(e.button===1 && enabled){
         middleZoom={id:e.pointerId,x:e.clientX,y:e.clientY,lastY:e.clientY};
-        setHover(null);clearTaps();e.preventDefault();return;
+        clearTaps();e.preventDefault();return;
       }
-      if (!e.isPrimary) { clearTaps();drag=null;return; }
-      if(e.button!==0||extraction||stored){clearTaps();return;}
+      // A left thumb captured by the movement pad is not part of a canvas pinch.
+      if(!e.isPrimary && !(e.pointerType==='touch' && touches.size===1 && nav.usingStick)){
+        clearTaps();windowControl?.release(drag?.sash);drag=null;return;
+      }
+      if(e.button!==0){clearTaps();return;}
       canvas.setPointerCapture(e.pointerId);
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,target:target(e),
         time:e.timeStamp,tolerance:e.pointerType==='touch'?8:5};
+      if(drag.target?.startsWith('sash/'))drag.sash=windowControl.grab(drag.target.slice(5),ray.ray);
     });
     canvas.addEventListener('pointermove',e=>{
       if(middleZoom?.id===e.pointerId) {
@@ -594,9 +560,7 @@
         }
       }
       if(!drag) {
-        if(e.pointerType!=='mouse'||extraction||stored)return;
-        hoverPointer={clientX:e.clientX,clientY:e.clientY};
-        updatePointerHover(hoverPointer,true);
+        if(e.pointerType==='mouse')updatePointerHover(e);
         return;
       }
       if(e.pointerId!==drag.id)return;
@@ -606,8 +570,16 @@
         return;
       }
       clearTaps();
-      hoverPointer=null;
-      setHover(null);
+      if(drag.sash){
+        const horizontal=mobile?.rotated?Math.abs(dy)>=Math.abs(dx):Math.abs(dx)>=Math.abs(dy);
+        if(!drag.moved && !horizontal)drag.sash=null;
+        else{
+          drag.moved=true;
+          if(pointRay(e,true))windowControl.slide(drag.sash,ray.ray);
+          canvas.style.cursor='ew-resize';
+          return;
+        }
+      }
       drag.moved=true;
       if(mobile?.rotated)nav.look(dy,-dx);
       else nav.look(dx,dy);
@@ -616,28 +588,44 @@
     });
     canvas.addEventListener('pointerup',e=>{
       touches.delete(e.pointerId);
+      settleView();
       if(middleZoom?.id===e.pointerId)middleZoom=null;
       if(e.pointerId!==drag?.id)return;
       const tap=drag; drag=null;
       canvas.style.cursor='grab';
+      if(tap.moved && tap.sash){
+        if(pointRay(e,true))windowControl.slide(tap.sash,ray.ray);
+        windowControl.release(tap.sash);
+        return;
+      }
       const hit=target(e);
       if(tap.moved || !hit || hit!==tap.target || e.timeStamp-tap.time>450 ||
          Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>=tap.tolerance){clearTaps();return;}
-      if(hit==='desk-lamp' && e.pointerType==='mouse')canvas.style.cursor='pointer';
+      if((hit==='desk-lamp' || hit==='curtains') && e.pointerType==='mouse')canvas.style.cursor='pointer';
       if(!confirmTap('scene/'+hit,e))return;
+      if(hit==='entry-door'){
+        nav.toggleDoor();
+        if(e.pointerType==='mouse'){canvas.style.cursor='pointer';canvas.title=entryDoor.actionLabel();}
+        return;
+      }
+      if(hit.startsWith('sash/')){
+        const side=hit.slice(5);
+        windowControl.toggle(side);
+        if(e.pointerType==='mouse')canvas.title=windowControl.actionLabel(side);
+        return;
+      }
+      if(hit==='curtains'){
+        curtainControl.toggle();
+        if(e.pointerType==='mouse')canvas.title=curtainControl.actionLabel();
+        return;
+      }
       if(hit==='desk-lamp'){
         deskLamp.toggle();
         if(e.pointerType==='mouse')canvas.title=deskLamp.actionLabel();
         return;
       }
-      if(hit==='translation-book'){
-        resetSelection();
-        if(!bookView.open())onStatus('当前无法打开书本近景，可用首页的翻译或写作入口继续复习。');
-        return;
-      }
       if(hit==='room-light'||hit==='room-switch')lamp.toggle();
       else if(hit==='wall-art' || hit==='room-vase' || hit.startsWith('layout/')){
-        setHover(null);hoverPointer=null;
         const id=hit==='room-vase'?'vase':hit==='wall-art'?'artwork':hit.slice('layout/'.length);
         if(!inspectLayoutItem(id,true))onStatus('当前无法打开模型近景。');
       }else if(roomDrawers.drawers.has(hit)){
@@ -649,28 +637,34 @@
         onStatus('衣柜'+({'wardrobe-1':'左门','wardrobe-2':'中门','wardrobe-3':'右门'}[hit])+(open?'正在滑开。':'正在合上。'));
         requestDraw();
       }else if(byId.has(hit))toggle(hit);
-      else if(hit===collection.id || pockets.has(hit))onTake(hit);
     });
     for(const event of ['lostpointercapture','pointercancel'])canvas.addEventListener(event,e=>{
       touches.delete(e.pointerId);
+      settleView();
       if(middleZoom?.id===e.pointerId)middleZoom=null;
-      if(drag?.id===e.pointerId){drag=null;clearTaps();canvas.style.cursor='grab';}
-    });
-    canvas.addEventListener('pointerleave',()=>{
-      hoverPointer=null;
-      setHover(null);
+      if(drag?.id===e.pointerId){
+        windowControl?.release(drag.sash);
+        drag=null;clearTaps();canvas.style.cursor='grab';
+      }
     });
     canvas.addEventListener('wheel',e=>{
-      if(!enabled || extraction || stored || drag || middleZoom)return;
+      if(!enabled || drag || middleZoom)return;
       e.preventDefault();
       clearTaps();
-      if(hovered && target(e)!==hovered)setHover(null);
       const unit=e.deltaMode===1?16:e.deltaMode===2?100:1;
       const delta=e.deltaY*unit*(e.ctrlKey?10:1);
       zoomAt(camera.zoom*Math.exp(-clamp(delta*.00031,-.14,.14)),e.clientX,e.clientY);
     },{passive:false});
     canvas.addEventListener('keydown',e=>{
-      if(extraction || stored || e.ctrlKey || e.metaKey || e.altKey)return;
+      if(e.ctrlKey || e.metaKey || e.altKey)return;
+      if(windowControl && (e.code==='BracketLeft'||e.code==='BracketRight'||e.key==='['||e.key===']')){
+        e.preventDefault();
+        if(e.repeat || drag)return;
+        clearTaps();
+        if(curtainControl?.opening===0)onStatus('请先拉开窗帘。');
+        else windowControl.toggle(e.code==='BracketLeft'||e.key==='['?'left':'right');
+        return;
+      }
       switch(e.key) {
         case '+': case '=': zoomAt(camera.zoom*1.18);break;
         case '-': zoomAt(camera.zoom/1.18);break;
@@ -681,21 +675,21 @@
     canvas.addEventListener('webglcontextlost',e=>{
       e.preventDefault();enabled=false;
       if(!artwork.visible)artworkView.abort();
-      if(!book.visible)bookView.abort();
       if(!vase.visible)vaseView.abort();
-      setHover(null);
       window.CET_SOUND?.silence();
       onAvailability(false);
-      const job=extraction;putBack();
-      if(job)job.callback(null);
-      onStatus('立体视图暂时不可用，可选择试卷继续学习。');
+      onStatus('三维房间暂时不可用。');
     });
-    canvas.addEventListener('webglcontextrestored',()=>{enabled=true;frame=0;onAvailability(true);requestDraw();});
+    canvas.addEventListener('webglcontextrestored',()=>{
+      enabled=true;frame=0;renderer.shadowMap.needsUpdate=true;
+      onAvailability(true);requestDraw();
+    });
     weather.connect(requestDraw);
+    const curtainControl=curtains && createCurtainControl({curtains,weather,reduced,clearTaps,requestDraw,onStatus});
+    const windowControl=slidingWindow && window.CET_WINDOW_CONTROL.create({slidingWindow,requestDraw,reduced,onStatus});
     lamp.connect(requestDraw,confirmTap);
-    deskLamp.connect(inspection.invalidate,onStatus,confirmTap);
+    deskLamp.connect(requestDraw,onStatus,confirmTap);
     nav.select(location.hash==='#desk'?7:location.hash==='#wardrobe'?5:0);fitViewport();requestDraw();
-    return {putBack,take};
   }
   window.CET_CABINET_VIEW={create};
 })();

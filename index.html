@@ -6,20 +6,12 @@
   <link rel="stylesheet" href="mobile-landscape.css">
   <script defer src="mobile-landscape.js"></script>
   <meta name="theme-color" content="#4a6e48">
-  <title>听力档案室 · 四六级真题</title>
+  <title>包豪斯卧室 · 互动空间</title>
   <link rel="stylesheet" href="home.css">
   <link rel="stylesheet" href="room-layout.css">
-  <link rel="stylesheet" href="packet-profile.css">
-  <link rel="stylesheet" href="paper-surface.css">
-  <script defer src="paper-handoff.js"></script>
-  <script defer src="catalog.js"></script>
-  <script defer src="favorites.js"></script>
-  <script defer src="favorite-review.js"></script>
-  <link rel="stylesheet" href="favorite-review.css">
   <script defer src="vendor/three.min.js"></script>
   <script defer src="cabinet-model.js"></script>
   <script defer src="assets/cabinet-texture.js"></script>
-  <script defer src="folder-model.js"></script>
   <script defer src="assets/cabinet-foley.js"></script>
   <script defer src="interaction-sound.js"></script>
   <script defer src="assets/bedroom-data.js"></script>
@@ -31,9 +23,14 @@
   <script defer src="assets/bedside-model.js"></script>
   <script defer src="vase-model.js"></script>
   <script defer src="bedside.js"></script>
+  <script defer src="assets/bauhaus-collection.js"></script>
+  <script defer src="bauhaus-collection.js"></script>
   <script defer src="room-drawers.js"></script>
   <script defer src="wardrobe.js"></script>
   <script defer src="room-walk.js"></script>
+  <script defer src="walk-stick.js"></script>
+  <script defer src="interior-finishes.js"></script>
+  <script defer src="room-plan.js"></script>
   <script defer src="room-map.js"></script>
   <script defer src="room-weather.js"></script>
   <script defer src="desk-lamp-model.js"></script>
@@ -41,52 +38,67 @@
   <script defer src="room-layout.js"></script>
   <script defer src="room-layout-scene.js"></script>
   <script defer src="room-layout-view.js"></script>
+  <script defer src="assets/bed-shading.js"></script>
+  <script defer src="bauhaus-bed.js"></script>
+  <script defer src="bauhaus-chair.js"></script>
+  <script defer src="bauhaus-door.js"></script>
+  <script defer src="assets/twinhome-curtains.js"></script>
+  <script defer src="curtain-fabric.js"></script>
+  <script defer src="bauhaus-curtains.js"></script>
+  <script defer src="assets/window-view.js"></script>
+  <script defer src="bauhaus-window.js"></script>
+  <script defer src="window-control.js"></script>
   <script defer src="bedroom.js"></script>
   <script defer src="object-inspector.js"></script>
   <script defer src="artwork-view.js"></script>
   <script defer src="cabinet-view.js"></script>
-  <script defer src="packet-view.js"></script>
-  <script defer src="packet-controller.js"></script>
   <script defer src="home.js"></script>
 </head>
 <body>
-  <main class="room" aria-label="听力档案室">
-    <p id="shelf-help" class="sr-only">拖动环顾卧室，方向键或 WASD 移动，按住 Ctrl 下蹲，空格跳跃，Home 键到书柜前。选择平面图上的书桌或床头柜，双击或连点两下抽面开合各层。双击书桌上的讲义进入近景，点击书页学习翻译，点击目录中的写作范文学习作文。双击衣柜移门或嵌拉手可滑开、合上。双击书柜门或抽屉开合，双击档案盒取出。双击床头画或花瓶可取下观察。双击或连点两下右床头柜上的台灯、线控开关或「台灯」按钮即可开关台灯。用键盘聚焦「台灯」按钮后，按 Enter 或空格即可切换。双击门旁开关或吸顶灯可切换房间照明。滚轮或双指可缩放。</p>
+  <main class="room" aria-label="包豪斯互动卧室">
+    <p id="shelf-help" class="sr-only">拖动环顾卧室，使用左下角摇杆、方向键或 WASD 移动，按住 Ctrl 下蹲，空格跳跃，Home 键到书柜前。选择平面图上的书桌或床头柜，双击或连点两下抽面开合各层。双击衣柜移门或嵌拉手可滑开、合上。双击书柜门或抽屉开合。双击床头画或花瓶可取下观察。双击或连点两下右床头柜上的台灯、线控开关或「台灯」按钮即可开关台灯。用键盘聚焦「台灯」按钮后，按 Enter 或空格即可切换。双击或连点两下房门可开门，再次双击门扇或门洞关门。双击门旁开关或吸顶灯可切换房间照明。拖动窗扇玻璃或拉手可推拉，双击或连点两下可开合。房间聚焦时按 [ 或 ] 可分别开合左右窗扇。双击窗帘布或轨道可开合窗帘，也可单击「窗帘」按钮或聚焦后按 Enter 或空格。滚轮或双指可缩放。</p>
     <div class="shelf-view" id="cabinet-stage">
-      <canvas id="cabinet-canvas" tabindex="0" aria-label="卧室与听力书柜" aria-describedby="shelf-help"></canvas>
+      <canvas id="cabinet-canvas" tabindex="0" aria-label="三维卧室与家具" aria-describedby="shelf-help"></canvas>
     </div>
-    <label id="room-weather" hidden>天气
-      <select aria-label="卧室天气">
-        <option value="sunny">晴天</option><option value="overcast">阴天</option>
-        <option value="rain">小雨</option><option value="mist">薄雾</option>
-        <option value="night">夜晚</option><option value="snow">雪天</option>
-      </select>
-    </label>
-    <div id="room-controls" hidden>
-      <button type="button" data-archive-sound aria-pressed="false" hidden>音效</button>
-      <button id="room-light-toggle" type="button" aria-pressed="false" title="双击开启吸顶灯">吸顶灯</button>
-      <button id="desk-lamp-toggle" type="button" aria-pressed="false" title="双击开启台灯">台灯</button>
+    <div class="room-toolbar">
+      <label id="room-weather" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19a4 4 0 1 1 1-7.9 6 6 0 1 1 11 1A3.5 3.5 0 0 1 18 19Z M4 4l1.5 1.5M11 2v2M1 10h2"/></svg>
+        <select aria-label="卧室天气">
+          <option value="sunny">晴天</option><option value="overcast">阴天</option>
+          <option value="rain">小雨</option><option value="mist">薄雾</option>
+          <option value="night">夜晚</option><option value="snow">雪天</option>
+        </select>
+      </label>
+      <div id="room-controls" hidden>
+        <button type="button" data-archive-sound aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>音效</button>
+        <button id="room-light-toggle" type="button" aria-pressed="false" title="双击开启吸顶灯"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16M6 7h12l3 6H3zM12 17v4m-6-5-2 3m14-3 2 3"/></svg>吸顶灯</button>
+        <button id="desk-lamp-toggle" type="button" aria-pressed="false" title="双击开启台灯"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21h11m-4 0 4-9-8-7M4 8l6-5 5 5-6 6zM4 13l-2 2m6 1-1 2"/></svg>台灯</button>
+        <button id="curtain-toggle" type="button" aria-pressed="true" title="合上窗帘" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20M4 4v16h5l-2-7q4-4 4-9M20 4v16h-5l2-7q-4-4-4-9M4 13h3m10 0h3"/></svg>窗帘</button>
+      </div>
     </div>
     <p id="room-loading" role="status">正在打开卧室…</p>
-    <nav class="review-entries" aria-label="四级专项复习">
-      <a href="translation.html">四级翻译急救练习</a>
-      <a href="writing.html">四级写作范文</a>
-    </nav>
+    <div id="walk-stick" role="group" aria-label="行走摇杆，拖动移动，松手停止" hidden>
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="34" fill="none" stroke="currentColor" stroke-opacity=".23"/>
+        <path d="M44 14l6-5 6 5M44 86l6 5 6-5M14 44l-5 6 5 6M86 44l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
+      <span class="walk-thumb"></span>
+    </div>
     <details id="room-map" open hidden>
-      <summary title="展开或收起平面图">卧室平面图<small aria-hidden="true">↑ 北</small><span aria-hidden="true">⌃</span></summary>
+      <summary title="展开或收起平面图">卧室导航<small aria-hidden="true">↑ 北</small><span aria-hidden="true"></span></summary>
       <svg role="group" aria-label="卧室平面导航。上方为北，圆点是你的位置，扇形是当前视野。选择家具可切换机位。"></svg>
-      <button type="button" class="room-layout-entry" id="room-layout-open" aria-haspopup="dialog">布置与仓库</button>
+      <div class="map-actions">
+        <label class="map-jump" title="选择要前往的位置">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+          <select aria-label="快速定位"><option value="">快速定位</option></select>
+        </label>
+        <button type="button" class="room-layout-entry" id="room-layout-open" aria-haspopup="dialog">布置与仓库</button>
+      </div>
     </details>
     <p id="cabinet-status" class="sr-only" role="status">双击可开合上部玻璃门、中部抽屉和下部柜门。</p>
-    <section id="unavailable" hidden><p>当前无法显示三维柜体，可选择试卷进入练习。</p></section>
+    <section id="unavailable" hidden><p>当前无法显示三维房间。请检查浏览器是否开启了图形加速，刷新后重试。</p></section>
   </main>
 
-  <dialog class="room-inspector" id="book-inspector" aria-label="四级复习讲义近景" aria-describedby="book-hint">
-    <button type="button" class="detail-control room-inspector-return" id="book-return" aria-label="放回书桌"><span class="close-icon" aria-hidden="true"></span></button>
-    <canvas class="room-inspector-canvas" id="book-canvas" tabindex="0" role="button" autofocus aria-label="进入四级翻译学习页"></canvas>
-    <p class="room-inspector-hint" id="book-hint">点击书页学习翻译，点击目录中的「写作范文」学习作文<span class="room-inspector-escape"> · Esc 放回</span></p>
-    <a id="book-writing-link" href="writing.html">写作范文</a>
-  </dialog>
   <dialog class="room-inspector" id="artwork-inspector" aria-label="观察床头艺术画" aria-describedby="artwork-hint">
     <button type="button" class="detail-control room-inspector-return" id="artwork-return" aria-label="挂回墙上" autofocus><span class="close-icon" aria-hidden="true"></span></button>
     <canvas class="room-inspector-canvas" id="artwork-canvas" tabindex="0" aria-label="可旋转的立体画框"></canvas>
@@ -106,6 +118,7 @@
     <canvas class="room-inspector-canvas" id="vase-canvas" tabindex="0" aria-label="可旋转的立体花瓶"></canvas>
     <div class="room-inspector-actions">
       <button id="vase-bouquet" type="button" aria-pressed="false">查看空瓶</button>
+      <button id="vase-arrange" type="button">移动布置</button>
       <button id="vase-store" type="button">放入仓库</button>
     </div>
     <p class="room-inspector-hint" id="vase-hint">拖动旋转<span class="room-inspector-escape"> · 滚轮缩放 · Esc 放回</span></p>
@@ -117,50 +130,11 @@
     <canvas class="room-inspector-canvas" id="furniture-canvas" tabindex="0" aria-label="可旋转的立体家具模型"></canvas>
     <div class="room-inspector-actions">
       <h2 id="furniture-name"></h2>
+      <button id="furniture-arrange" type="button">移动布置</button>
       <button id="furniture-store" type="button">放入仓库</button>
     </div>
     <p class="room-inspector-hint">拖动旋转 · 滚轮缩放</p>
   </dialog>
 
-  <dialog id="collection" aria-labelledby="collection-title">
-    <header class="collection-head"><h2 id="collection-title">收藏档案</h2><button type="button" id="collection-close" aria-label="合上收藏档案盒">合上</button></header>
-    <div class="collection-tabs" role="tablist" aria-label="收藏类别">
-      <button type="button" id="tab-word" role="tab" aria-controls="collection-list" aria-selected="true" data-kind="word">词汇</button>
-      <button type="button" id="tab-sentence" role="tab" aria-controls="collection-list" aria-selected="false" data-kind="sentence" tabindex="-1">句子</button>
-    </div>
-    <section id="collection-list" role="tabpanel" aria-labelledby="tab-word"></section>
-    <p id="collection-status" role="status"></p>
-  </dialog>
-  <dialog id="opening" aria-labelledby="packet-name" aria-describedby="pull-hint">
-    <button type="button" class="detail-control" id="put-back" aria-label="放回书柜"><span class="close-icon" aria-hidden="true"></span></button>
-    <div class="stage">
-      <div class="packet" id="packet">
-        <div id="packet-object" class="packet-object" tabindex="0" role="group" aria-label="拖动或按方向键旋转档案盒，Home 键回正">
-          <div class="box-assembly">
-            <div class="box-inner-tray">
-              <div class="exam-sheet" aria-hidden="true"><small>College English Test · Band Four</small><strong>听力理解</strong><b id="sheet-date"></b><p>Section A　News Reports</p></div>
-            </div>
-            <div class="box-shell">
-              <div class="case-spine" aria-hidden="true"><span id="spine-year"></span><span id="spine-month"></span><b id="spine-set"></b></div><i class="case-top" aria-hidden="true"></i><i class="case-bottom" aria-hidden="true"></i>
-              <div class="box-rear" aria-hidden="true"></div>
-              <div class="box-front">
-                <div class="case-label">
-                  <h2>听力档案</h2>
-                  <p id="packet-name"></p>
-                  <p id="packet-topic"></p>
-                  <h3>材料目录</h3>
-                  <ol id="packet-contents"></ol>
-                  <p id="packet-stats"></p>
-                </div>
-                <span id="packet-code"></span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <button type="button" id="tray-grip" aria-label="从右侧指槽向右拖出内盒。键盘按回车或空格抽卷。"></button>
-      </div>
-    </div>
-    <p id="pull-hint" class="sr-only" role="status">向右拖出内盒，松手展开试卷。</p>
-  </dialog>
 </body>
 </html>

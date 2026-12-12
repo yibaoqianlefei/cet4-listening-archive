@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  function create({scene,sun,hemisphere,daylight,windowCenter,opening}){
+  function create({scene,sun,hemisphere,daylight,windowCenter,opening,outside}){
     const T=window.THREE, select=document.querySelector('#room-weather select');
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const dry={rain:0,snow:0,night:0};
@@ -45,7 +45,8 @@
     });
     const pane=new T.Mesh(new T.PlaneGeometry(opening.width/1000,(opening.head-opening.sill)/1000),material);
     pane.rotation.y=-Math.PI/2;
-    pane.position.copy(windowCenter);pane.position.x+=.093;
+    pane.position.copy(windowCenter);pane.position.x+=.146;
+    pane.scale.set(1.2,1.22,1);
     pane.name='Outdoor weather layer';
     pane.renderOrder=-1;scene.add(pane);
 
@@ -100,11 +101,28 @@
     const levels=['sun','sky','window','env','background','veil','rain','snow','night'];
     const storageKey='cet-bedroom-weather';
     const frustum=new T.Frustum(),projection=new T.Matrix4();
-    let start=null,goal=presets.sunny,started=0;
+    let start=null,goal=presets.sunny,started=0,curtainOpening=1;
+    // Filter the current weather's daylight without dimming the world outside
+    // or modifying either of the room's electric lights.
+    function applyDaylight(){
+      const coverage=1-curtainOpening;
+      sun.intensity=current.sun*(1-.94*coverage);
+      daylight.intensity=current.window*(1-.82*coverage);
+      hemisphere.intensity=current.sky*(1-(.54-.23*current.night)*coverage);
+      scene.environmentIntensity=current.env*(1-.44*coverage);
+    }
+    function setCurtainOpening(value){
+      curtainOpening=value;
+      applyDaylight();
+    }
     function apply(){
-      sun.intensity=current.sun;hemisphere.intensity=current.sky;hemisphere.color.copy(current.tint);
-      daylight.intensity=current.window;
-      scene.environmentIntensity=current.env;scene.backgroundIntensity=current.background;
+      applyDaylight();
+      hemisphere.color.copy(current.tint);
+      scene.backgroundIntensity=current.background;
+      if(outside){
+        const sky=current.background;
+        outside.material.color.setRGB(sky*(1-.77*current.night),sky*(1-.59*current.night),sky*(1-.24*current.night));
+      }
       for(const name of ['veil','rain','snow','night'])uniforms[name].value=current[name];
       pane.visible=current.veil>.001;
       flakes.visible=current.snow>.001;
@@ -146,7 +164,7 @@
       }
       return Boolean(start)||animate;
     }
-    return {connect,tick};
+    return {connect,tick,setCurtainOpening};
   }
   window.CET_ROOM_WEATHER={create};
 })();
