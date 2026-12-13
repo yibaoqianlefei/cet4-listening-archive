@@ -1,16 +1,21 @@
 (() => {
   'use strict';
-  async function inflate(value) {
-    const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
-    return new Response(stream).arrayBuffer();
-  }
-
   async function install(scene, renderer, cabinet) {
     const T = window.THREE;
     const { groups, plan, environment, occlusion, layoutOcclusion } = window.CET_BEDROOM_DATA;
     const {cell,columns,rows,planes}=occlusion;
-    const [homeAO,layoutAO]=await Promise.all([inflate(occlusion.data),inflate((layoutOcclusion ?? occlusion).data)]);
+    const {inflate,woodMaps}=window.CET_ROOM_ASSETS;
+    const finishes=window.CET_ROOM_SURFACE_FINISHES;
+    const textureLoader=new T.TextureLoader();
+    const textureAnisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    const [homeAO,layoutAO,frameOak,plaster,sky,view]=await Promise.all([
+      inflate(occlusion.data),inflate((layoutOcclusion??occlusion).data),
+      woodMaps(renderer,...finishes.frameOak),textureLoader.loadAsync(finishes.plaster),
+      textureLoader.loadAsync(environment),textureLoader.loadAsync(window.CET_WINDOW_VIEW)
+    ]);
+    plaster.wrapS=plaster.wrapT=T.RepeatWrapping;
+    plaster.anisotropy=textureAnisotropy;
+    for(const map of [...frameOak,plaster])map.channel=1;
     const homeShading=new Uint8Array(homeAO),layoutShading=new Uint8Array(layoutAO);
     const ambientMap=new T.DataTexture(homeShading,cell*columns,cell*rows,T.RedFormat);
     ambientMap.minFilter=ambientMap.magFilter=T.LinearFilter;
@@ -45,22 +50,6 @@
       material.aoMap=ambientMap;
       material.aoMapIntensity=surface==='floor'?.54:.92;
     }
-    const surfaceTextures=new Map();
-    const textureLoader=new T.TextureLoader();
-    const textureAnisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-    await Promise.all(Object.entries(window.CET_ROOM_SURFACE_FINISHES).map(async ([key,urls])=>{
-      if(key==='linoleum')return;
-      const maps=await Promise.all(urls.map(async (url,index)=>{
-        if(key==='plaster'&&index===0)return null;
-        const texture=await textureLoader.loadAsync(url);
-        texture.colorSpace=index===0?T.SRGBColorSpace:T.NoColorSpace;
-        texture.wrapS=texture.wrapT=T.RepeatWrapping;
-        texture.anisotropy=textureAnisotropy;
-        texture.channel=1;
-        return texture;
-      }));
-      surfaceTextures.set(key,maps);
-    }));
     const bindFinish=window.CET_INTERIOR_FINISHES.create(T,textureAnisotropy);
 
     const [x, z, width, depth] = plan.items.bookcase;
@@ -70,18 +59,15 @@
 
     const room = new T.Group();
     const artwork = new T.Group();
-    const bed=window.CET_BAUHAUS_BED.create(plan,surfaceTextures.get('frameOak'));
-    const chair=window.CET_BAUHAUS_CHAIR.create(plan,surfaceTextures.get('frameOak'));
-    const door=window.CET_BAUHAUS_DOOR.create(plan,surfaceTextures.get('frameOak'));
+    const bed=window.CET_BAUHAUS_BED.create(plan,frameOak);
+    const chair=window.CET_BAUHAUS_CHAIR.create(plan,frameOak);
+    const door=window.CET_BAUHAUS_DOOR.create(plan,frameOak);
     const reveals=new Map();
     room.add(artwork,bed,chair,door.root);
     const opaque = [...bed.children,...chair.children,...door.surfaces];
     const curtains=window.CET_BAUHAUS_CURTAINS?.create({room,plan,opaque});
     const slidingWindow=window.CET_BAUHAUS_WINDOW.create({room,plan,opaque});
-    await Promise.all(groups.map(async group => {
-      if(group.layoutItem==='bed'||group.layoutItem==='chair'||group.name.startsWith('Entry '))return;
-      if(curtains && ['Brushed bronze','Curtain','Curtain.001'].includes(group.name))return;
-      if(group.name==='Graphite'||group.name==='Clear glass')return;
+    async function addSurface(group){
       const [vertices,indices,textureCoordinates]=await Promise.all([
         inflate(group.v),inflate(group.i),group.uv?inflate(group.uv):null
       ]);
@@ -100,16 +86,12 @@
       geometry.setAttribute('normal', new T.BufferAttribute(normals, 3));
       geometry.setIndex(new T.BufferAttribute(group.wide ? new Uint32Array(indices) : new Uint16Array(indices), 1));
       geometry.computeBoundingBox();
-      const glass = group.name === 'Clear glass';
       const material=new T.MeshStandardMaterial({
         color:new T.Color(...group.mat.rgb),roughness:group.mat.rough,metalness:group.mat.metal,
-        side:T.DoubleSide,transparent:glass,depthWrite:!glass,opacity:glass ? .08 : 1
+        side:T.DoubleSide,shadowSide:T.BackSide
       });
-      // Room solids render on both sides for navigation. Only their back faces write
-      // the shadow depth, so the visible chair, walls and bedding cannot shadow themselves.
-      if(!glass && material.side===T.DoubleSide)material.shadowSide=T.BackSide;
       if(group.name==='Limewash ivory'){
-        material.bumpMap=surfaceTextures.get('plaster')[1];
+        material.bumpMap=plaster;
         material.bumpScale=.00055;
       }
       if(['Limewash ivory','Moss linoleum','Woven rug'].includes(group.name))bindFinish(group.name,geometry,material);
@@ -118,7 +100,7 @@
       if(textureCoordinates){
         const uv=Float32Array.from(new Int16Array(textureCoordinates),value=>value/4096);
         geometry.setAttribute('uv1',new T.BufferAttribute(uv,2));
-        const [color,detail]=surfaceTextures.get('frameOak');
+        const [color,detail]=frameOak;
         material.map=color;
         material.bumpMap=material.roughnessMap=detail;
         material.bumpScale=.00042;
@@ -126,8 +108,8 @@
       const mesh = new T.Mesh(geometry, material);
       mesh.name = group.layoutReveal==='closet'?'West skirting behind wardrobe':
         group.layoutReveal==='bookcase'?'South skirting behind archive cabinet':group.name;
-      mesh.castShadow = mesh.receiveShadow = !glass;
-      if (!glass) opaque.push(mesh);
+      mesh.castShadow=mesh.receiveShadow=true;
+      opaque.push(mesh);
       if(group.name.startsWith('Wall art: ')){
         mesh.userData.wallArt=true;
         artwork.add(mesh);
@@ -139,12 +121,13 @@
           reveals.get(group.layoutReveal).push(mesh);
         }
       }
-    }));
+    }
     const [wardrobe,desk,{westBedside,eastBedside,vase},collection]=await Promise.all([
-      window.CET_WARDROBE.install(room,opaque,renderer),
+      window.CET_WARDROBE.install(room,opaque),
       window.CET_STUDY_DESK.install(room,renderer,plan),
       window.CET_BEDSIDE.install(room,renderer,plan),
-      window.CET_BAUHAUS_COLLECTION.create(renderer)
+      window.CET_BAUHAUS_COLLECTION.create(renderer),
+      ...groups.map(addSurface)
     ]);
     const roomDrawers=window.CET_ROOM_DRAWERS.create(opaque);
     roomDrawers.register(desk,'书桌');
@@ -159,7 +142,6 @@
       }
     }
     scene.add(room);
-    const [sky,view]=await Promise.all([textureLoader.loadAsync(environment),textureLoader.loadAsync(window.CET_WINDOW_VIEW)]);
     sky.mapping = T.EquirectangularReflectionMapping;
     sky.colorSpace = T.SRGBColorSpace;
     scene.background = scene.environment = sky;
@@ -225,6 +207,7 @@
         const root=custom.get(mesh.userData.layoutItem);
         if(!root || root.parent.visible)roomSurfaces.push(mesh);
       }
+      layoutScene.appendPropSurfaces(roomSurfaces);
     }
     layoutScene.layout.subscribe(syncSurfaces);
     syncSurfaces();
@@ -574,7 +557,7 @@
         const near=freeNear(x,z);
         if(near){camera.position.x=near.x;camera.position.z=near.y;orient();}
       }
-      invalidate();
+      // The room renderer schedules one refresh for both navigation and shadows.
     });
     function fov(aspect){
       const verticalForHorizontal=degrees=>2*Math.atan(Math.tan(degrees*Math.PI/360)/aspect)*180/Math.PI;

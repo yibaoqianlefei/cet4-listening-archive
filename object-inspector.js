@@ -2,16 +2,18 @@
   'use strict';
 
   function create({object,dialog,canvas,button,roomCamera,roomCanvas,roomScene,invalidate,
-    makePreview=source=>source.clone(),preparePreview=()=>{},freeOrbit=false,restPitch=0,displayTilt=null,onActivate,viewPose}){
+    makePreview=source=>source.clone(),preparePreview=()=>{},freeOrbit=false,restPitch=0,viewPose}){
     const T=window.THREE;
     const landscape=window.CET_MOBILE_LANDSCAPE;
     const rect=node=>landscape?.rect(node) ?? node.getBoundingClientRect();
     const point=event=>landscape?.point(event.clientX,event.clientY) ?? {x:event.clientX,y:event.clientY};
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const bounds=new T.Box3();
-    const center=new T.Vector3(),size=new T.Vector3(),fitSize=new T.Vector3(),previewHome=new T.Vector3();
-    const pose=new T.Euler(0,0,0,'YXZ');
-    const minPitch=freeOrbit?-1.16:-.47,maxPitch=freeOrbit?.95:.47;
+    const center=new T.Vector3(),previewHome=new T.Vector3();
+    const pose=new T.Euler(0,0,0,'XYZ');
+    const minPitch=freeOrbit?-1.45:-.47,maxPitch=freeOrbit?1.45:.47;
+    const projected=new T.Vector3(),pointers=new Map();
+    let pinch=null;
     let zoom=1,homePitch=restPitch,homeYaw=0,homeZoom=1;
     const mode='cubic-bezier(.24,.72,.29,1)';
     let renderer, inspectCamera, inspectScene, pivot, preview, drag=null, flight=null, frame=0, origin=null;
@@ -26,7 +28,7 @@
       inspectScene=new T.Scene();
       inspectScene.environment=roomScene.environment;
       inspectScene.environmentIntensity=.38;
-      inspectCamera=new T.PerspectiveCamera(37,1,.02,10);
+      inspectCamera=new T.OrthographicCamera(-1,1,1,-1,.01,24);
       pivot=new T.Group();
       inspectScene.add(pivot,new T.HemisphereLight(0xfffaf0,0xd6d5cd,1.88));
       const key=new T.DirectionalLight(0xffefd9,1.45);
@@ -41,21 +43,17 @@
         pivot.add(preview);
       }
       bounds.getCenter(center);
-      bounds.getSize(size);
-      fitSize.copy(size);
+      object.getWorldScale(preview.scale);
+      // Inspect in the authored axes even when the furniture has been turned in the room.
+      preview.quaternion.copy(object.quaternion);
+      centerPreview();
+      previewHome.copy(preview.position);
+    }
+    function centerPreview(){
       pivot.rotation.set(0,0,0);
-      object.updateWorldMatrix(true,false);
-      object.matrixWorld.decompose(preview.position,preview.quaternion,preview.scale);
-      previewHome.copy(preview.position.sub(center));
-      if(displayTilt!==null){
-        preview.rotation.set(displayTilt,0,0);
-        preview.position.set(0,0,0);
-        pivot.updateMatrixWorld(true);
-        const displayed=new T.Box3().setFromObject(preview);
-        displayed.getSize(fitSize);
-        displayed.getCenter(preview.position).negate();
-        previewHome.copy(preview.position);
-      }
+      preview.position.set(0,0,0);
+      preview.updateWorldMatrix(true,true);
+      new T.Box3().setFromObject(preview,true).getCenter(preview.position).negate();
     }
     function setObject(next){
       if(dialog.open || object===next)return;
@@ -64,44 +62,59 @@
       preview=null;
     }
 
+    // Accumulate all pointer deltas, but submit at most one interactive render per frame.
+    let inputFrame=0;
+    function queueDraw(){
+      if(!inputFrame)inputFrame=requestAnimationFrame(draw);
+    }
     function draw(){
+      if(inputFrame){cancelAnimationFrame(inputFrame);inputFrame=0;}
       if(!dialog.open || !renderer || renderer.getContext().isContextLost())return;
       pivot.rotation.copy(pose);
-      // Tilt a free-orbit view around the screen's horizontal axis after turning it.
-      if(viewPose?.(object))pivot.rotation.order='XYZ';
       renderer.render(inspectScene,inspectCamera);
+    }
+    function fitAxonometric(part=preview){
+      pivot.rotation.set(homePitch,homeYaw,0,'XYZ');
+      pivot.updateMatrixWorld(true);
+      const box=new T.Box3().setFromObject(part,true);
+      // Keep both outer edges visible even on asymmetric silhouettes.
+      projected.copy(box.min).multiplyScalar(-1).max(box.max).multiplyScalar(2);
     }
     function resize(){
       if(!dialog.open || !renderer || renderer.getContext().isContextLost())return;
       const w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w || !h)return;
       const ratio=Math.max(1,Math.min(Math.max(1.5,window.devicePixelRatio||1),2.25,Math.sqrt(4000000/(w*h))));
-      renderer.setDrawingBufferSize(w,h,ratio);
-      inspectCamera.aspect=w/h;
-      const half=Math.tan(inspectCamera.fov*Math.PI/360);
-      const width=freeOrbit?Math.hypot(fitSize.x,fitSize.z):fitSize.x;
-      const depth=freeOrbit?width:fitSize.z;
-      inspectCamera.position.z=Math.max(fitSize.y/2,width/(2*inspectCamera.aspect))/(half*.86)+depth/2;
-      if(viewPose?.(object)){
-        const halfHeight=(fitSize.y*Math.cos(homePitch)+depth*Math.abs(Math.sin(homePitch)))/2;
-        inspectCamera.position.z=Math.max(inspectCamera.position.z,halfHeight*homeZoom/(half*.92)+depth/2);
-      }
-      inspectCamera.zoom=zoom;
+      if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio))
+        renderer.setDrawingBufferSize(w,h,ratio);
+      const aspect=w/h;
+      const y=Math.max(projected.y,projected.x/aspect,.002)/1.76;
+      const x=y*aspect;
+      Object.assign(inspectCamera,{left:-x,right:x,top:y,bottom:-y,zoom});
+      inspectCamera.position.z=8;
       inspectCamera.updateProjectionMatrix();
       draw();
     }
     function framePart(part,tilt){
       preview.position.copy(previewHome);
-      fitSize.copy(size);
       if(part){
         pivot.rotation.set(0,0,0);
         pivot.updateMatrixWorld(true);
         const partBounds=new T.Box3().setFromObject(part);
         preview.position.sub(partBounds.getCenter(new T.Vector3()));
-        partBounds.getSize(fitSize);
       }
       if(tilt!==undefined)pose.x=tilt;
+      fitAxonometric(part||preview);
       zoom=1;
+      resize();
+    }
+    function orientPreview(tilt,roll){
+      if(!preview||!dialog.open)return;
+      cancelFlight();
+      const rotation=new T.Quaternion().setFromEuler(new T.Euler(tilt*Math.PI/180,0,roll*Math.PI/180,'YXZ'));
+      preview.quaternion.copy(rotation).multiply(object.quaternion);
+      centerPreview();
+      fitAxonometric();
       resize();
     }
     function sourcePose(){
@@ -112,30 +125,20 @@
       top.y=bounds.max.y;bottom.y=bounds.min.y;
       top.project(roomCamera);bottom.project(roomCamera);
       const eye=roomCamera.position.clone().sub(center);
-      let sourceHeight=Math.abs(top.y-bottom.y)*r.height/2;
-      if(displayTilt!==null){
-        // A book lies flat. Its projected footprint is larger than its thickness.
-        let low=Infinity,high=-Infinity;
-        const corner=new T.Vector3();
-        for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
-          const projected=corner.set(x,y,z).project(roomCamera).y;
-          low=Math.min(low,projected);high=Math.max(high,projected);
-        }
-        sourceHeight=(high-low)*r.height/2;
-      }
       return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2,
-        height:sourceHeight,
-        yaw:-Math.atan2(eye.x,eye.z),pitch:(freeOrbit?1:-1)*Math.atan2(eye.y,Math.hypot(eye.x,eye.z))};
+        height:Math.abs(top.y-bottom.y)*r.height/2,
+        yaw:-Math.atan2(eye.x,eye.z)+object.parent.rotation.y,pitch:(freeOrbit?1:-1)*Math.atan2(eye.y,Math.hypot(eye.x,eye.z))};
     }
     function sourceTransform(){
       if(!origin)return {transform:'scale(.94)',opacity:0};
       const r=rect(canvas);
-      const modelHeight=(displayTilt===null?size.y:fitSize.y)*r.height*inspectCamera.zoom/(2*Math.tan(inspectCamera.fov*Math.PI/360)*inspectCamera.position.z);
+      const modelHeight=projected.y*r.height*inspectCamera.zoom/(2*inspectCamera.top);
       const scale=T.MathUtils.clamp(origin.height/modelHeight,.04,1.35);
       return {transform:`translate(${origin.x-r.left-r.width/2}px,${origin.y-r.top-r.height/2}px) scale(${scale})`,opacity:.9};
     }
     function cancelFlight(){
       flight?.cancel();flight=null;
+      cancelAnimationFrame(inputFrame);inputFrame=0;
       cancelAnimationFrame(frame);frame=0;
     }
     function animate(leaving,done){
@@ -147,7 +150,7 @@
       const fromPitch=pose.x,fromYaw=pose.y;
       const arc=Math.atan2(Math.sin(toYaw-fromYaw),Math.cos(toYaw-fromYaw));
       const duration=leaving?360:540;
-      if(reduced.matches){pose.set(toPitch,toYaw,0,'YXZ');draw();done?.();return;}
+      if(reduced.matches){pose.set(toPitch,toYaw,0,'XYZ');draw();done?.();return;}
       const transition=canvas.animate(leaving?[from ?? centered,source]:[source,centered],{duration,easing:mode,fill:'both'});
       flight=transition;
       function tick(){
@@ -162,7 +165,7 @@
       transition.onfinish=()=>{
         if(flight!==transition)return;
         cancelFlight();
-        pose.set(toPitch,toYaw,0,'YXZ');
+        pose.set(toPitch,toYaw,0,'XYZ');
         draw();done?.();
       };
     }
@@ -170,19 +173,20 @@
     function open({fromRoom=true}={}){
       if(dialog.open || !object || bounds.setFromObject(object).isEmpty() || !install())return false;
       updatePreview();
-      preparePreview(preview);
       const view=viewPose?.(object);
       homePitch=view?.pitch??restPitch;
       homeYaw=view?.yaw??0;
       zoom=homeZoom=view?.zoom??1;
+      fitAxonometric();
+      preparePreview(preview);
       origin=fromRoom?sourcePose():null;
-      pose.set(origin?.pitch ?? homePitch,origin?.yaw ?? homeYaw,0,'YXZ');
+      pose.set(origin?.pitch ?? homePitch,origin?.yaw ?? homeYaw,0,'XYZ');
       returnFocus=document.activeElement;
       dialog.showModal();
       hidSource=fromRoom && object.visible;
       if(hidSource)object.visible=false;
       resize();
-      invalidate();
+      if(hidSource)invalidate();
       animate(false);
       return true;
     }
@@ -194,6 +198,7 @@
       }
       hidSource=false;
       drag=null;
+      pointers.clear();pinch=null;
       origin=null;
       dialog.removeAttribute('data-returning');
     }
@@ -213,6 +218,19 @@
       returnFocus=null;
     }
 
+    function resetView(){
+      cancelFlight();
+      pose.set(homePitch,homeYaw,0,'XYZ');
+      zoom=homeZoom;
+      resize();
+    }
+    function zoomTo(value){
+      zoom=T.MathUtils.clamp(value,.55,3);
+      inspectCamera.zoom=zoom;
+      inspectCamera.updateProjectionMatrix();
+      queueDraw();
+    }
+    dialog.querySelector('[data-reset-view]')?.addEventListener('click',resetView);
     new ResizeObserver(resize).observe(canvas);
     dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
     dialog.addEventListener('close',()=>{if(!dialog.open)restore();});
@@ -220,43 +238,54 @@
     button.addEventListener('click',close);
     canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();abort();});
     canvas.addEventListener('pointerdown',event=>{
-      if(flight || drag || !event.isPrimary || event.button!==0)return;
+      if(flight||event.button!==0)return;
+      if(freeOrbit&&event.pointerType==='touch'){
+        if(pointers.size>=2)return;
+        canvas.setPointerCapture(event.pointerId);
+        pointers.set(event.pointerId,point(event));
+        if(pointers.size===2){
+          const [a,b]=pointers.values();
+          pinch={distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),zoom};
+          drag=null;return;
+        }
+      }
+      if(drag||!event.isPrimary)return;
       canvas.setPointerCapture(event.pointerId);
       const {x,y}=point(event);
-      drag={id:event.pointerId,x,y,downX:x,downY:y,tap:true};
+      drag={id:event.pointerId,x,y};
     });
     canvas.addEventListener('pointermove',event=>{
+      if(pointers.has(event.pointerId)){
+        pointers.set(event.pointerId,point(event));
+        if(pinch&&pointers.size===2){
+          const [a,b]=pointers.values();
+          zoomTo(pinch.zoom*Math.hypot(a.x-b.x,a.y-b.y)/pinch.distance);
+          return;
+        }
+      }
       if(drag?.id!==event.pointerId || flight)return;
       const {x,y}=point(event);
-      if(Math.hypot(x-drag.downX,y-drag.downY)>6)drag.tap=false;
       pose.y+=(x-drag.x)*.008;
       pose.x=T.MathUtils.clamp(pose.x+(y-drag.y)*.006,minPitch,maxPitch);
       drag.x=x;drag.y=y;
-      draw();
-    });
-    if(onActivate)canvas.addEventListener('pointerup',event=>{
-      const {x,y}=point(event);
-      if(flight || drag?.id!==event.pointerId || !drag.tap || Math.hypot(x-drag.downX,y-drag.downY)>6)return;
-      const surface=rect(canvas),ray=new T.Raycaster();
-      ray.setFromCamera(new T.Vector2((x-surface.left)/surface.width*2-1,1-(y-surface.top)/surface.height*2),inspectCamera);
-      const [hit]=ray.intersectObject(preview,true);
-      if(hit){abort();onActivate(hit);}
+      queueDraw();
     });
     for(const type of ['pointerup','pointercancel','lostpointercapture']){
-      canvas.addEventListener(type,event=>{if(drag?.id===event.pointerId)drag=null;});
+      canvas.addEventListener(type,event=>{
+        if(pointers.delete(event.pointerId))pinch=null;
+        if(drag?.id===event.pointerId)drag=null;
+      });
     }
     const keyboardTarget=freeOrbit?dialog:canvas;
     keyboardTarget.addEventListener('keydown',event=>{
+      if(event.target.closest('.pose-editor'))return;
       if(flight)return;
       switch(event.key){
-        case 'Enter':case ' ':
-          if(!onActivate || event.repeat)return;
-          event.preventDefault();abort();onActivate();return;
         case 'ArrowLeft':pose.y-=.14;break;
         case 'ArrowRight':pose.y+=.14;break;
         case 'ArrowUp':pose.x=Math.max(minPitch,pose.x-.10);break;
         case 'ArrowDown':pose.x=Math.min(maxPitch,pose.x+.10);break;
-        case 'Home':pose.set(homePitch,homeYaw,0,'YXZ');zoom=homeZoom;resize();break;
+        case 'Home':event.preventDefault();resetView();return;
         default:return;
       }
       event.preventDefault();
@@ -265,10 +294,9 @@
     if(freeOrbit)canvas.addEventListener('wheel',event=>{
       event.preventDefault();
       if(flight)return;
-      zoom=T.MathUtils.clamp(zoom*Math.exp(-event.deltaY*.0012),.75,2.25);
-      resize();
+      zoomTo(zoom*Math.exp(-event.deltaY*.0012));
     },{passive:false});
-    return {open,abort,setObject,bounds,draw,framePart,get preview(){return preview;}};
+    return {open,abort,setObject,draw,framePart,orientPreview,get preview(){return preview;}};
   }
   window.CET_OBJECT_INSPECTOR={create};
 })();

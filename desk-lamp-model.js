@@ -7,13 +7,13 @@
     const up=v(0,1);
     const depth=v(0,0,1);
     const paint=new T.MeshPhysicalMaterial({
-      color:0x202021,roughness:.43,metalness:.17,clearcoat:.21,clearcoatRoughness:.36
+      color:0x22262a,roughness:.31,metalness:.17,clearcoat:.21,clearcoatRoughness:.36
     });
     const basePaint=new T.MeshPhysicalMaterial({
       color:0x252525,roughness:.53,metalness:.10,clearcoat:.13,clearcoatRoughness:.45
     });
-    const blackenedSteel=new T.MeshStandardMaterial({color:0x373638,metalness:.76,roughness:.37});
-    const steel=new T.MeshStandardMaterial({color:0x9b9b96,metalness:.65,roughness:.34});
+    const blackenedSteel=new T.MeshStandardMaterial({color:0x686967,metalness:.73,roughness:.37});
+    const steel=new T.MeshStandardMaterial({color:0xded4bd,metalness:.77,roughness:.34});
     const rubber=new T.MeshStandardMaterial({color:0x161618,roughness:.82});
     // The lathe runs from the socket to the lip. Let the reflected glow fall off along that profile.
     const glowPixels=new Uint8Array(32*4);
@@ -30,7 +30,7 @@
       color:0xe8e1d1,roughness:.37,emissive:0xffe6c9,emissiveIntensity:0
     });
     const scene=new T.Group();
-    scene.name='黑色双节弹簧台灯';
+    scene.name='石墨黑平衡臂台灯';
 
     function group(parent,name,position) {
       const assembly=new T.Group();
@@ -61,10 +61,6 @@
       return part;
     }
 
-    function wire(parent,name,points,radius,segments) {
-      const path=new T.CatmullRomCurve3(points);
-      return mesh(parent,name,new T.TubeGeometry(path,segments,radius,7,false),rubber);
-    }
 
     function roundedBlock(width,height,thickness,radius,bevel) {
       const x=width/2-bevel,y=height/2-bevel,r=radius-bevel;
@@ -92,10 +88,10 @@
     lathe(base,'底座转轴套',[[0,.027],[.013,.027],[.0145,.030],[.0145,.049],
       [.013,.052],[.0105,.052],[.0105,.049]],paint);
 
-    // Centre-to-centre distance of each of the two parallelogram arms is 260 mm.
+    // Centre-to-centre distance of each of the two parallelogram arms is 235 mm.
     const lowerPivot=v(0,.060);
-    const elbow=lowerPivot.clone().add(v(Math.sin(.39),Math.cos(.39)).multiplyScalar(.26));
-    const upperPivot=elbow.clone().add(v(-Math.sin(.82),Math.cos(.82)).multiplyScalar(.26));
+    const elbow=lowerPivot.clone().add(v(Math.sin(.34),Math.cos(.34)).multiplyScalar(.235));
+    const upperPivot=elbow.clone().add(v(-Math.sin(.77),Math.cos(.77)).multiplyScalar(.235));
 
     function pin(parent,name,position,radius=.004) {
       rod(parent,name+'轴',position.clone().addScaledVector(depth,-.018),
@@ -134,8 +130,8 @@
       const span=end.clone().sub(start);
       const normal=v(-span.y,span.x).normalize();
       const direction=span.clone().normalize();
-      for(const offset of [-.012,.012]) {
-        const bar=mesh(owner,'方管连杆',roundedBlock(.0098,.274,.012,.004,.00085),
+      for(const offset of [-.013,.013]) {
+        const bar=mesh(owner,'方管连杆',roundedBlock(.008,.249,.011,.003,.00085),
           paint,span.clone().multiplyScalar(.5).addScaledVector(normal,offset));
         bar.rotation.z=Math.atan2(-direction.x,direction.y);
         pin(owner,'端部铰接',normal.clone().multiplyScalar(offset),.0036);
@@ -173,64 +169,60 @@
       [.019,-.006],[.011,-.017]]);
 
     // Local +Y points from the open rim into the socket. Two lathed surfaces share the lip.
-    const head=group(scene,'碗形灯头',upperPivot.clone().add(v(-.111,-.079)));
+    const head=group(scene,'碗形灯头',upperPivot.clone().add(v(-.103,-.080)));
     head.rotation.z=-.55;
     const outer=[[.0625,.000],[.0626,.003],[.0624,.011],[.0611,.025],[.0589,.040],
       [.0545,.054],[.049,.065],[.0415,.075],[.0325,.083],[.025,.087],[.020,.089]];
     const inner=outer.map(([r,y])=>[r-.0016,y]);
     lathe(head,'黑色旋压金属罩',outer,paint,64);
     lathe(head,'浅色反光内胆',[[0,.090],...inner.slice().reverse()],lining,64);
-    const rim=mesh(head,'灯罩卷边',new T.TorusGeometry(.0614,.00105,8,64),paint,v(0,.0015));
+    const rim=mesh(head,'灯罩卷边',new T.TorusGeometry(.0614,.00105,8,64),steel,v(0,.0015));
     rim.rotation.x=Math.PI/2;
     lathe(head,'E27灯座外筒',[[.018,.086],[.021,.087],[.022,.090],[.022,.139],
       [.021,.144],[.0194,.145],[.005,.145],[0,.145]],paint);
+    lathe(head,'金属饰圈',[[.0219,.125],[.0223,.1255],[.0223,.129],[.0219,.1295]],steel);
     lathe(head,'顶端绝缘帽',[[.005,.144],[.006,.146],[.006,.150],[.0045,.152],[0,.152]],rubber);
     lathe(head,'灯泡螺口',[[.011,.050],[.013,.051],[.013,.075],[.0113,.079],[0,.079]],steel,32);
     const bulb=lathe(head,'磨砂灯泡',[[0,.012],[.010,.014],[.019,.019],[.024,.025],[.026,.032],
       [.025,.040],[.022,.047],[.016,.053],[.011,.056]],bulbMaterial,40);
     bulb.castShadow=false;
     const lightOrigin=group(head,'灯罩出光点',v(0,.010));
-    const lightTarget=group(head,'床头照明方向',v(.224,-.285,.076));
+    const lightTarget=group(head,'床头照明方向',v(.207,-.305,.063));
     const headPoint=(x,y,z)=>v(x,y,z).applyAxisAngle(depth,head.rotation.z).add(head.position);
     const neck=headPoint(.017,.092,0),stub=upperPivot.clone().add(v(-.018,-.003));
     rod(scene,'灯头转接节',neck,stub,.0067,steel);
     rod(scene,'灯头连接铰销',stub,upperPivot,.0072,paint);
 
-    const cable=group(scene,'电源线与线控开关');
-    const feed=headPoint(.020,.112,.005);
-    const glandEnd=headPoint(.027,.112,.006);
-    rod(cable,'灯头出线护套',feed,glandEnd,.0043,rubber);
-    wire(cable,'灯头柔性弯线',[feed,glandEnd,glandEnd.clone().add(v(.025,.016,.004)),
-      upperPivot.clone().add(v(-.013,.043,.010)),upperPivot.clone().add(v(.015,.040,.012)),
-      upperPivot.clone().add(v(.020,.015,.014)),upperPivot.clone().add(v(.019,.004,.014))],.0017,44);
-    wire(cable,'灯臂后侧电缆',[upperPivot.clone().add(v(.019,.004,.014)),
-      upperPivot.clone().lerp(elbow,.34).add(v(.013,.001,.015)),
-      elbow.clone().add(v(.016,.016,.012)),elbow.clone().add(v(.021,.002,.014)),
-      elbow.clone().lerp(lowerPivot,.53).add(v(.013,.005,.014)),
-      lowerPivot.clone().add(v(.014,-.005,.013)),v(.048,.035,.030),
-      v(.041,.021,.055),v(.009,.014,.068)],.0017,54);
-    wire(cable,'底座外电缆',[v(.009,.014,.066),v(-.003,.006,.085),v(-.037,.003,.112),
-      v(-.068,.004,.118),v(-.075,.007,.117)],.002,26);
-
-    const switchBox=group(cable,'线控外壳',v(-.105,.007,.115));
-    switchBox.rotation.y=.08;
-    const switchShell=mesh(switchBox,'线控开关壳',roundedBlock(.057,.026,.014,.009,.002),paint);
-    switchShell.rotation.x=Math.PI/2;
-    const recess=mesh(switchBox,'开关凹座',roundedBlock(.023,.013,.0018,.004,.0005),rubber,v(0,.0068));
-    recess.rotation.x=Math.PI/2;
-    const switchRocker=group(switchBox,'线控拨片',v(0,.008,0));
-    const paddle=mesh(switchRocker,'线控拨片面板',roundedBlock(.020,.010,.002,.003,.00055),paint);
-    paddle.rotation.x=Math.PI/2;
-    wire(cable,'插头电缆',[v(-.132,.007,.113),v(-.145,.005,.111),v(-.154,.006,.103),
-      v(-.162,.008,.096)],.002,18);
-    const plug=group(cable,'双插脚电源插头',v(-.174,.007,.092));
-    plug.rotation.y=-.18;
-    const plugCase=mesh(plug,'插头绝缘体',roundedBlock(.025,.024,.014,.004,.0014),rubber);
-    plugCase.rotation.x=Math.PI/2;
-    for(const side of [-1,1])mesh(plug,'插脚',new T.BoxGeometry(.012,.0015,.004),steel,v(-.017,.001,side*.0062));
-
-    return {scene,bulbMaterial,reflectorMaterial:lining,lightOrigin,lightTarget,switchRocker};
+    // Combine static parts by finish within each distinct picking zone.
+    // Keep the spot transform on the head, independent of the mesh batches.
+    scene.updateMatrixWorld(true);
+    const batches=new Map(),parts=[];
+    scene.traverse(part=>{
+      if(!part.isMesh)return;
+      parts.push(part);
+      const shade=part.parent===head;
+      const key=part.material.uuid+shade;
+      if(!batches.has(key))batches.set(key,{shade,material:part.material,p:[],n:[],uv:[],indices:[]});
+      const batch=batches.get(key),offset=batch.p.length/3;
+      const g=part.geometry.clone().applyMatrix4(part.matrixWorld);
+      for(const [name,attr] of [['p','position'],['n','normal'],['uv','uv']]){
+        for(const value of g.attributes[attr].array)batch[name].push(value);
+      }
+      for(let i=0;i<(g.index?.count??g.attributes.position.count);i++)batch.indices.push(offset+(g.index?g.index.getX(i):i));
+      g.dispose();
+    });
+    for(const part of parts)part.removeFromParent();
+    for(const {shade,material,p,n,uv,indices} of batches.values()){
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+      g.setAttribute('normal',new T.Float32BufferAttribute(n,3));
+      g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+      g.setIndex(indices);
+      const part=mesh(scene,shade?'灯罩与灯头':'底座与双节平衡臂',g,material);
+      if(shade)part.userData.roomLight='desk-lamp';
+      if(material===bulbMaterial)part.castShadow=false;
+    }
+    return {scene,bulbMaterial,reflectorMaterial:lining,lightOrigin,lightTarget};
   }
-
   window.CET_DESK_LAMP_MODEL={create};
 })();

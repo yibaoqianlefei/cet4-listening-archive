@@ -1,10 +1,8 @@
 (() => {
   'use strict';
-  async function installWardrobe(room, opaque, renderer) {
+  async function installWardrobe(room, opaque) {
     const T = window.THREE;
-    const blob = new Blob([Uint8Array.from(atob(window.CET_WARDROBE_MODEL), c => c.charCodeAt(0))]);
-    const decoded = new Response(blob.stream().pipeThrough(new DecompressionStream('deflate')));
-    const cabinet = new T.ObjectLoader().parse(await decoded.json());
+    const cabinet = await window.CET_ROOM_ASSETS.model(window.CET_WARDROBE_MODEL);
     // The eight batches retain door-local transforms. Colour is stored as a
     // palette index, so all four paint fields share one untextured finish.
     const swatches=Object.values(window.CET_WARDROBE_FINISHES).map(hex=>new T.Color(hex));
@@ -31,7 +29,6 @@
     cabinet.rotation.y=Math.PI/2;
     cabinet.position.set((x+w/2)/1000,0,(z+d/2)/1000);
     room.add(cabinet);
-    const bounds=new T.Box3().setFromObject(cabinet);
     const doors=new Map();
     for(const group of cabinet.children){
       const spec=group.userData.wardrobeDoor;
@@ -77,7 +74,7 @@
       }
       return {changed,speed};
     }
-    return {root:cabinet,bounds,doors,toggle,tick};
+    return {root:cabinet,doors,toggle,tick};
   }
   window.CET_WARDROBE={install:installWardrobe};
 })();

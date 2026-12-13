@@ -158,6 +158,13 @@
       pane.userData.windowSash=side;pane.userData.windowGlass=true;
       sash.add(pane);opaque.push(pane);
     }
+    // A ray-only surface behind both tracks keeps a second click in the
+    // opening useful after the glass has slid away.
+    const gap=new T.Mesh(new T.PlaneGeometry(W-2*sideInset,height).rotateY(-Math.PI/2),
+      new T.MeshBasicMaterial({visible:false}));
+    gap.position.set(D,sill+height/2,W/2);
+    gap.userData.windowGap=true;
+    group.add(gap);opaque.push(gap);
     group.updateWorldMatrix(true,true);
     function setOpening(side,value){
       if(side!=='left'&&side!=='right')return;

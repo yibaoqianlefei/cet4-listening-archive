@@ -1,10 +1,10 @@
 (() => {
   'use strict';
 
-  // Both leaves share the same light blue dye from the heading to the hem.
+  // Both leaves share the same oatmeal dye from the heading to the hem.
   // Only the luminance of the fibres varies. One small, mipmapped weave is
   // shared by both leaves and remains fixed in fabric coordinates.
-  function create(){
+  function create(height){
     const T=window.THREE,size=128,pixels=new Uint8Array(size*size*4);
     let seed=1919;
     function noise(){
@@ -23,20 +23,20 @@
     }
     const texture=new T.DataTexture(pixels,size,size);
     texture.wrapS=texture.wrapT=T.RepeatWrapping;
-    texture.repeat.set(9,18);
+    texture.repeat.set(9,height/.15);
     texture.magFilter=T.LinearFilter;
     texture.minFilter=T.LinearMipmapLinearFilter;
     texture.generateMipmaps=true;
     texture.anisotropy=4;
     texture.needsUpdate=true;
-    return {texture,color:0xa9d6f0,roughness:.9};
+    return {texture,color:0xe1cfb1,roughness:.9};
   }
 
   function dress(group,foldDepth){
     const T=window.THREE;
     for(const side of ['left','right']){
       const mesh=group.getObjectByName('straight-curtain-'+side);
-      mesh.material.name='浅蓝纯色亚麻';
+      mesh.material.name='燕麦米纯色亚麻';
       mesh.material.shadowSide=T.DoubleSide;
       mesh.material.vertexColors=true;
       mesh.material.dithering=true;
@@ -45,7 +45,7 @@
       const light=new Float32Array(position.count*3);
       for(let i=0;i<position.count;i++){
         const depth=T.MathUtils.clamp(position.getX(i)/foldDepth,-1,1);
-        const shade=(1.08-.46*depth)*(uv.getY(i)===1?.88:1);
+        const shade=(1-.26*depth)*(uv.getY(i)===1?.88:1);
         light.fill(shade,3*i,3*i+3);
       }
       mesh.geometry.setAttribute('color',new T.BufferAttribute(light,3));

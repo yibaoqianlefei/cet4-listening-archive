@@ -101,25 +101,34 @@
     const fine=[];
     for(let x=14;x<500;x+=101)fine.push([x,24,'#242540'],[x+28,5,'#b5a49a'],[x+79,4,'#d2c6ab']);
     const wine=bands('#743932',fine);
-    const woven=fabric(0xffffff,textile(1024,640,(c,w,h)=>{
-      fill(c,'#d6c5ab',0,0,w,h);
-      c.fillStyle='#24573f';c.beginPath();c.moveTo(0,130);
-      c.bezierCurveTo(265,152,482,100,648,163);
-      c.bezierCurveTo(846,212,923,150,1024,146);
-      c.lineTo(1024,458);c.bezierCurveTo(828,321,677,504,513,377);
-      c.bezierCurveTo(362,270,269,415,0,461);c.fill();
-      c.fillStyle='#91b2c0';c.beginPath();c.moveTo(0,72);
-      c.bezierCurveTo(214,191,236,115,406,176);
-      c.bezierCurveTo(543,306,269,241,293,416);
-      c.bezierCurveTo(308,495,222,508,224,640);c.lineTo(0,640);c.fill();
-      c.strokeStyle='#302b24';c.lineWidth=5;
-      for(const [x,y,r,a] of [[324,499,16,.63],[395,444,20,.21],[466,532,25,1.06],[546,429,21,.7]]){
-        c.beginPath();c.ellipse(x,y,r,14,a,0,PI*2);c.stroke();
+    // Paint one complete panel in unrolled coordinates, including the two
+    // drops. Keep each ring clear of the seam and of the colour boundary.
+    const printScale=matchMedia('(pointer: coarse)').matches?1:1.5;
+    const blanketPrint=textile(1024*printScale,640*printScale,c=>{
+      c.scale(printScale,printScale);
+      fill(c,'#deceb3',0,0,1024,640);
+      c.fillStyle='#295b45';
+      c.beginPath();c.moveTo(0,128);c.lineTo(1024,128);c.lineTo(1024,334);
+      c.bezierCurveTo(846,265,737,381,575,320);
+      c.bezierCurveTo(413,259,289,370,0,411);c.closePath();c.fill();
+      c.fillStyle='#96b5bf';
+      c.beginPath();c.moveTo(0,128);c.lineTo(220,128);
+      c.bezierCurveTo(428,214,245,294,222,397);
+      c.bezierCurveTo(206,471,261,522,172,640);
+      c.lineTo(0,640);c.closePath();c.fill();
+      // A sweeping line of paired oval motifs continues across the foot.
+      c.strokeStyle='#393028';c.lineWidth=4;
+      for(let i=0;i<10;i++){
+        const x=284+i*75,y=426-18*cos(i*.83);
+        c.beginPath();c.ellipse(x,y,17+4*(i%3),15,.32+.27*sin(i),0,2*PI);c.stroke();
+        c.beginPath();c.ellipse(x-27,y+120,13,10,-.5,0,2*PI);c.stroke();
       }
-      fill(c,'#e6dac5',0,0,w,139);
-      for(let i=0;i<14;i++)fill(c,'#201f1d',i*w/14,69*(i%2),w/14+1,69);
-      c.strokeStyle='#1a3729';c.lineWidth=14;c.strokeRect(0,0,w,h);
-    }),.0013);
+      fill(c,'#ede0c9',0,0,1024,132);
+      for(let i=0;i<16;i++)fill(c,'#26221f',i*64,i%2?68:4,64,64);
+      c.strokeStyle='#204431';c.lineWidth=10;c.strokeRect(0,0,1024,640);
+    });
+    blanketPrint.wrapS=blanketPrint.wrapT=T.ClampToEdgeWrapping;
+    const woven=fabric(0xffffff,blanketPrint,.0013);
     // Fine stress lines are local to seams and creases. The long pleats live in
     // the mesh, these softer ridges only perturb the light across the cotton.
     function pressedCotton(mat,lines,scale){
@@ -431,7 +440,9 @@
     }
     function blanket(u,v,face,compact){
       const s=-.985+u*1.56-.031*v+.029*bell((v-.52)/.13);
-      const t=coverStart(s)+v*(.8+.13*bell((s+.51)/.19)+.013*bell((s-.118)/.26));
+      // Spread the extra fabric over the whole fall, not a single narrow
+      // strip through the printed rings at the foot of the bed.
+      const t=coverStart(s)+v*(.82+.055*bell((s+.51)/.36)+.013*bell((s-.118)/.26));
       const waves=.032*bell((s+.32+.31*v)/.063)+.025*bell((s-.13-.21*v)/.06)
         +.016*bell((s-.45+.18*v)/.043)+.021*bell((t-1.54+.27*s)/.048)
         +.018*crease((s-.41)/.26,(t-1.81-.17*s)/.034)+.008*crease((s+.32)/.18,(t-1.66+.58*s)/.032);
@@ -451,20 +462,6 @@
     Object.defineProperty(bed.userData,'upgradePreview',{value:copy=>{
       if(!matchMedia('(pointer: coarse)').matches)for(const update of upgrades)update(copy);
     }});
-    const parts=new Map(bed.children.map(m=>[m.name,m]));
-    Object.defineProperty(bed.userData,'sculptRuntime',{value:{
-      parts,
-      pick(hit){return parts.get(hit?.object?.name);},
-      exploded(factor=1.35){
-        const copy=bed.clone(),origin=new V(0,.52,1.036);
-        for(const part of copy.children){
-          part.geometry.computeBoundingBox();
-          const centre=part.geometry.boundingBox.getCenter(new V()).add(part.position);
-          part.position.addScaledVector(centre.sub(origin),factor-1);
-        }
-        return copy;
-      }
-    }});
     return bed;
   }
 
@@ -472,7 +469,7 @@
   // Only adjust the feet. Keep the frame, bedding and layout pivot stationary.
   function fitFeet(bed,layout,rug){
     if(!rug)return;
-    const T=window.THREE,bounds=new T.Box3().setFromObject(rug,true);
+    const T=window.THREE;
     const rail=bed.getObjectByName('rail').geometry;
     const pos=rail.attributes.position,rest=pos.clone();
     const canvas=document.createElement('canvas');
@@ -502,8 +499,7 @@
       if(!bed.parent.visible)return;
       for(const {foot,s,front} of feet){
         foot.getWorldPosition(point);
-        const onRug=point.x>bounds.min.x&&point.x<bounds.max.x&&point.z>bounds.min.z&&point.z<bounds.max.z;
-        const y=onRug?bounds.max.y:0;
+        const y=layout.rugHeight(point.x*1000,point.z*1000)/1000;
         foot.position.y=y+.0004;
         if(front){
           for(let i=0;i<rest.count;i++){

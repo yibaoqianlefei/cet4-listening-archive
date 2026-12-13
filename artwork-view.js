@@ -96,7 +96,8 @@
     }
 
     const view=window.CET_OBJECT_INSPECTOR.create({
-      object:artwork,dialog,canvas,button,roomCamera,roomCanvas,roomScene,invalidate
+      object:artwork,dialog,canvas,button,roomCamera,roomCanvas,roomScene,invalidate,
+      viewPose:()=>({pitch:.13,yaw:-.22})
     });
     change.addEventListener('click',()=>fileInput.click());
     fileInput.addEventListener('change',selectPicture);

@@ -3,22 +3,16 @@
 
   async function install(room,renderer,plan){
     const T=window.THREE, asset=window.CET_BEDSIDE_MODEL;
-    const bytes=Uint8Array.from(atob(asset.model),c=>c.charCodeAt(0));
-    const data=new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')));
-    const loader=new T.TextureLoader();
-    const [json,wood,detail]=await Promise.all([data.json(),loader.loadAsync(asset.wood),loader.loadAsync(asset.detail)]);
-    wood.colorSpace=T.SRGBColorSpace;
-    for(const texture of [wood,detail]){
-      texture.wrapS=texture.wrapT=T.RepeatWrapping;
-      texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-    }
+    const assets=window.CET_ROOM_ASSETS;
+    const [model,[wood,detail]]=await Promise.all([
+      assets.model(asset.model),assets.woodMaps(renderer,asset.wood,asset.detail)
+    ]);
     const finishes={
       wood:new T.MeshPhysicalMaterial({map:wood,bumpMap:detail,roughnessMap:detail,bumpScale:.00023,
         roughness:.87,clearcoat:.09,clearcoatRoughness:.56}),
       paint:new T.MeshPhysicalMaterial({color:0xeeece7,roughness:.53,clearcoat:.14,clearcoatRoughness:.49}),
       metal:new T.MeshStandardMaterial({color:0xa5a5a3,roughness:.41,metalness:.77})
     };
-    const model=new T.ObjectLoader().parse(json);
     model.traverse(mesh=>{if(mesh.isMesh)mesh.material=finishes[mesh.userData.finish];});
     const cabinets=['nightW','nightE'].map((key,index)=>{
       const [x,z,width]=plan.items[key];

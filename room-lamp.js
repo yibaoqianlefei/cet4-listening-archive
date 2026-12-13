@@ -131,25 +131,24 @@
     const T=window.THREE;
     const storageKey='cet-study-desk-lamp-v1';
     const button=document.querySelector('#desk-lamp-toggle');
-    const {scene:model,bulbMaterial,reflectorMaterial,lightOrigin,lightTarget,switchRocker}=
+    const {scene:model,bulbMaterial,reflectorMaterial,lightOrigin,lightTarget}=
       window.CET_DESK_LAMP_MODEL.create();
     nightstand.updateWorldMatrix(true,false);
     const top=new T.Box3().setFromObject(nightstand.getObjectByName('top'));
     const mount=top.getCenter(new T.Vector3());
     // The round foot rests inside the raised edges of the bedside cabinet.
-    mount.set(mount.x+.05,top.max.y,mount.z-.024);
+    mount.set(mount.x+.0685,top.max.y,mount.z-.0083);
     model.position.copy(nightstand.worldToLocal(mount));
     model.rotation.y=.12;
     nightstand.add(model);
     model.traverse(mesh=>{
       if(!mesh.isMesh)return;
-      mesh.userData.roomLight='desk-lamp';
       opaque.push(mesh);
     });
     const bounds=new T.Box3().setFromObject(model);
 
     // A fully feathered cone puts the brightest part on the usable surface of the nightstand.
-    const spot=new T.SpotLight(0xffddba,2.55,1.16,.68,1,2);
+    const spot=new T.SpotLight(0xffddba,2.55,1.26,.76,.94,2);
     spot.name='Bedside task light';
     spot.position.set(0,0,0);
     spot.visible=false;
@@ -163,7 +162,7 @@
     lightOrigin.add(spot);
 
     // A weak, short-range fill approximates the light reflected by the top and bedding.
-    const bounced=new T.PointLight(0xffcb9e,.085,.71,2);
+    const bounced=new T.PointLight(0xffcb9e,.064,.82,2);
     bounced.name='Bedside reflected light';
     bounced.visible=false;
     bounced.position.lerpVectors(lightOrigin.position,lightTarget.position,.55);
@@ -177,7 +176,6 @@
       spot.visible=bounced.visible=lit;
       bulbMaterial.emissiveIntensity=lit?2.2:0;
       reflectorMaterial.emissiveIntensity=lit?.46:0;
-      switchRocker.rotation.z=on?.115:-.115;
       button.disabled=!available;
       button.setAttribute('aria-pressed',String(lit));
       button.title=actionLabel();

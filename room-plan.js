@@ -29,16 +29,10 @@
     svg.setAttribute('viewBox',bounds.join(' '));
     const g=node('g',{'aria-hidden':true,'pointer-events':'none'},svg);
     rect(g,0,0,w,d,'#f6f2ea');
-    const {tile,rug,motifs}=window.CET_INTERIOR_FINISHES;
+    const {tile}=window.CET_INTERIOR_FINISHES;
     if(!mini){
       for(let x=tile;x<w;x+=tile)line(g,'M'+x+' 0V'+d,'#dcd8cc',8);
       for(let y=d/2%tile;y<d;y+=tile)line(g,'M0 '+y+'H'+w,'#dcd8cc',8);
-    }
-    const textile=node('g',{transform:'translate('+rug.x+' '+rug.z+')',opacity:mini?.32:.48},g);
-    for(const [kind,fill,x,y,width,height] of motifs){
-      if(mini&&width<24)continue;
-      if(kind==='circle')node('circle',{cx:x,cy:y,r:width,fill},textile);
-      else rect(textile,x,y,width,height,fill);
     }
     const h=wall/2,end=door.x+door.width,wy=win.y,b=wy+win.width;
     line(g,`M${door.x} ${d+h}H${-h}V${-h}H${w+h}V${wy}M${w+h} ${b}V${d+h}H${end}`,'#344942',wall);
@@ -114,8 +108,55 @@
       rect(shape,cx-width/2,-y,width,depth,'#478c7921',{class:'layout-opening-area'});
     }
     const radius=id==='bed'?48:id==='chair'?65:14;
-    if(!draft||kind==='surface'){
-      if(id==='bed'){
+    if(kind==='rug'){
+      const textile=node('g',{transform:'translate('+x+' '+y+')',opacity:mini?.32:draft?.38:.60},shape);
+      for(const [type,fill,a,b,width,height] of window.CET_INTERIOR_FINISHES.motifs){
+        if(mini&&width<24)continue;
+        if(type==='circle')node('circle',{cx:a,cy:b,r:width,fill},textile);
+        else rect(textile,a,b,width,height,fill);
+      }
+    }else if(!draft||kind==='surface'){
+      if(item.angles){
+        const colors={guitar:'#c88b4c',racket:'#315f7e',deskLamp:'#363d42',folio:'#c24b33',aloe:'#678974'};
+        if(id==='guitar' && item.angles.tilt===-90 && !item.angles.roll){
+          const guitar=node('g',{},shape);
+          node('path',{d:'M0 502C-165 502 -230 384 -175 278S-100 205 -139 119Q-183 8 0 12Q183 8 139 119C100 205 120 173 175 278S165 502 0 502Z',fill:'#da9b51',stroke:'#744021','stroke-width':6},guitar);
+          rect(guitar,-24,-438,48,588,'#523724');
+          rect(guitar,-36,-502,72,108,'#6e4430');
+          node('circle',{cx:0,cy:193,r:53,fill:'#473329'},guitar);
+          rect(guitar,-74,300,148,24,'#5c3927');
+          for(const k of [-14,0,14])line(guitar,'M'+k+' -430v747','#f2e2c3',3);
+        }else if(id==='volumes'&&Math.abs(item.angles.roll)===90&&!item.angles.tilt){
+          box(x,y,w,d,'#263c53','#243449',4);
+          box(x+6,y+6,w-12,d-12,'#304963',null,2);
+          pen('M-68 0H68','#ba954e',2);
+          for(let i=0;i<5;i++)box(x+6+i*(w-12)/5,-y-12,(w-12)/5-1,10,
+            ['#ba412b','#ccb890','#23394d','#d7992b','#507871'][i]);
+        }else if(id==='volumes'&&item.angles.tilt===-90&&!item.angles.roll){
+          box(x,y,w,d,'#233346');
+          for(const [i,fill] of ['#bb4732','#f6e7c7','#253b50','#dda139','#577b70'].entries()){
+            const left=x+5+i*(w-10)/5;
+            box(left,y+5,(w-10)/5-1,d-10,fill);
+            pen('M'+(left+5)+' '+(y+36)+'h15',i===1||i===3?'#243448':'#f8eacb',3);
+          }
+        }else if(id==='shuttle'&&(Math.abs(item.angles.roll)===90&&!item.angles.tilt||
+            Math.abs(item.angles.tilt)===90&&!item.angles.roll)){
+          const angle=item.angles.tilt?-item.angles.tilt:item.angles.roll>0?0:180;
+          const shuttle=node('g',{transform:'rotate('+angle+')'},shape);
+          node('path',{d:'M-21 -11L42 -31V31L-21 11Z',fill:'#fff8e7',stroke:'#928972','stroke-width':2},shuttle);
+          for(let i=-2;i<=2;i++)line(shuttle,'M-21 '+i*4+'L42 '+i*12,'#c4b7a0',1.5);
+          rect(shuttle,-42,-13,25,26,'#fcf6e9',{rx:10,stroke:'#978e79','stroke-width':2});
+          rect(shuttle,-23,-13,5,26,'#265243');
+        }else if(id==='deskLamp'&&item.parts?.length){
+          for(const part of item.parts){
+            node('polygon',{points:part.outline.map(p=>p.x+','+p.z).join(' '),
+              fill:part.width<70?'#777f80':part.high<50?'#384047':'#242c32'},shape);
+          }
+        }else{
+          box(x,y,w,d,colors[id]||'#91a9a0','#415e55',Math.min(16,w/4,d/4));
+          if(!mini)pen('M'+(-w*.24)+' 0h'+w*.48,'#fff7df',Math.min(d*.16,7));
+        }
+      }else if(id==='bed'){
         box(x,y,w,d,'#88583c','#654330',radius);
         box(x+46,y+19,w-92,82,'#233e5a',null,25);
         box(x+32,y+108,w-64,d-172,'#d5dfe3','#768c9c',66);
@@ -164,6 +205,17 @@
         box(x+28,y+72,w-56,d-103,'#f1dec1',ink,5);
         pen(`M${x} ${y+42}h${w}M0 ${y}v70`,ink,20);
         for(const k of [-1,1])pen(`M${k*52} ${y-15}v36`,'#654e36',29);
+      }else if(id==='guitar'||id==='racket'){
+        if(id==='guitar'){
+          box(x,-54,w,110,'#b57b43','#664127',44);
+          box(-34,-9,68,74,'#563c2c',null,10);
+          pen('M-87 53H87','#efc479',15);
+        }else{
+          box(x,-6,w,12,'#297195',null,6);
+          circle(0,0,18,'#283747');
+        }
+      }else if(window.CET_ROOM_EVERYDAY?.icons[id]){
+        window.CET_ROOM_EVERYDAY.plan(id,{box,pen,circle,x,y,w,d});
       }else if(kind==='surface'){
         if(id==='cup'){
           circle(0,-3,58,'#c3ad8e');
@@ -198,14 +250,41 @@
           circle(0,0,39,'#f5ecd6');
           circle(0,0,26,'#c1b8a4');
         }else if(id==='vase'){
-          circle(0,0,85,'#678261');
-          for(let i=0;i<5;i++)circle(62*Math.sin(i*1.257),62*Math.cos(i*1.257),38,'#d2827e');
-          circle(0,0,37,'#ffd8bb');
+          node('ellipse',{cx:-1,cy:18,rx:154,ry:85,fill:'#678261'},shape);
+          for(let i=0;i<6;i++)circle(125*Math.cos(i*Math.PI/3),18+65*Math.sin(i*Math.PI/3),41,'#d78d86');
+          circle(0,16,42,'#ffd8bb');
         }else if(id==='deskLamp'){
-          circle(47,-10,80,'#38423b');
-          pen('M45 -10L-70 36','#343832',34);
-          circle(-70,36,60,'#252d28');
-          circle(-70,36,32,'#f5c97a');
+          circle(69,-8,75,'#22262b');
+          circle(69,-8,68,'#383f44');
+          circle(69,-8,15,'#151a1e');
+          pen('M69 -8L147 -18L-98 11','#191e23',16);
+          pen('M69 -8L147 -18L-98 11','#555d60',4);
+          circle(147,-18,12,'#24282d');circle(147,-18,5,'#bbb5a9');
+          circle(-108,15,62,'#1d2125');circle(-102,14,53,'#33393e');
+          circle(-86,12,24,'#171c21');circle(-80,11,17,'#4c5358');
+          circle(-80,11,6,'#a7a198');
+        }else if(id==='shuttle'){
+          circle(0,0,33,'#d6cab5');circle(0,0,29,'#fffbef');circle(0,0,15,'#637e72');circle(0,0,12,'#fff8e9');
+        }else if(id==='pen'){
+          box(x+12,-5.6,w-20,11.2,'#273638',null,4);
+          node('path',{d:'M-72 0L-58 -5H-27V5H-58Z',fill:'#c29457'},shape);
+          box(65,-3.6,7,7.2,'#c29457');pen('M24 -3H55','#e3be82',2);
+        }else if(id==='folio'){
+          box(x,y,w,d,'#ba452d');circle(-17,14,46,'#eed9ad');
+          node('path',{d:'M-59 70H63V-32Z',fill:'#253b50'},shape);
+          box(21,-21,13,98,'#e6a944');pen('M-60 -81h58','#f9ebc9',10);
+          pen('M-64 -53H64','#f9ebc9',2);pen('M-75 -108V108','#943321',3);
+        }else if(id==='volumes'){
+          box(x,y,w,d,'#223951');
+          for(let i=0;i<5;i++)box(-67+i*27,y+8,24,d-12,'#eedfbf',['#ba412b','#ccb890','#23394d','#d7992b','#507871'][i]);
+        }else if(id==='bird'){
+          box(x,-5,w,10,'#c2914e');box(-55,-32,106,64,'#935638',null,32);circle(32,0,23,'#70472c');
+        }else if(id==='clock'){
+          box(x,y,w,d,'#fff5df','#898880',15);pen('M-54 25H54','#284359',5);
+        }else if(id==='aloe'){
+          circle(0,0,52,'#729984');
+          for(let i=0;i<7;i++)circle(35*Math.sin(i*.898),35*Math.cos(i*.898),20,'#558465');
+          circle(0,0,27,'#a1b87b');
         }
       }else if(kind==='wall'){
         box(x,y,w,d,'#b9744d','#7f573e');
@@ -237,6 +316,8 @@
       overlay.append(title);
       return;
     }
+    // The layout editor retains the desk symbol while accessories move.
+    title.removeAttribute('display');
     const desk=items.find(i=>i.id==='desk').placement;
     const centerLine=Number(title.getAttribute(desk.turn%2?'x':'y'));
     const half=desk.turn%2?175:120;
@@ -245,7 +326,7 @@
       if(p?.support!=='desk'||p.layer)continue;
       const size=(p.turn+desk.turn)%2?width:depth;
       const center=desk.turn%2?p.x-desk.x:p.z-desk.z;
-      if(center+size/2>edge && center-size/2<edge+extent){title.remove();return;}
+      if(center+size/2>edge && center-size/2<edge+extent){title.setAttribute('display','none');return;}
     }
   }
   window.CET_ROOM_PLAN={node,objects,architecture,symbol,avoidDeskOverlap};

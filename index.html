@@ -7,56 +7,63 @@
   <script defer src="mobile-landscape.js"></script>
   <meta name="theme-color" content="#4a6e48">
   <title>包豪斯卧室 · 互动空间</title>
-  <link rel="stylesheet" href="home.css">
-  <link rel="stylesheet" href="room-layout.css">
+  <link rel="stylesheet" href="home.css?v=20261213-layout2">
+  <link rel="stylesheet" href="room-layout.css?v=20261213-layout2">
   <script defer src="vendor/three.min.js"></script>
-  <script defer src="cabinet-model.js"></script>
+  <script defer src="room-assets.js"></script>
+  <script defer src="cabinet-model.js?v=20261213-layout2"></script>
   <script defer src="assets/cabinet-texture.js"></script>
   <script defer src="assets/cabinet-foley.js"></script>
   <script defer src="interaction-sound.js"></script>
-  <script defer src="assets/bedroom-data.js"></script>
-  <script defer src="assets/room-surface-finishes.js"></script>
-  <script defer src="assets/wardrobe-model.js"></script>
+  <script defer src="assets/bedroom-data.js?v=20261213-layout2"></script>
+  <script defer src="assets/room-surface-finishes.js?v=20261213-layout2"></script>
+  <script defer src="assets/wardrobe-model.js?v=20261213-layout2"></script>
   <script defer src="assets/wardrobe-finishes.js"></script>
-  <script defer src="assets/study-desk-model.js"></script>
-  <script defer src="study-desk.js"></script>
-  <script defer src="assets/bedside-model.js"></script>
+  <script defer src="assets/study-desk-model.js?v=20261213-layout2"></script>
+  <script defer src="study-desk.js?v=20261213-layout2"></script>
+  <script defer src="assets/bedside-model.js?v=20261213-layout2"></script>
   <script defer src="vase-model.js"></script>
-  <script defer src="bedside.js"></script>
+  <script defer src="bedside.js?v=20261213-layout2"></script>
   <script defer src="assets/bauhaus-collection.js"></script>
-  <script defer src="bauhaus-collection.js"></script>
-  <script defer src="room-drawers.js"></script>
-  <script defer src="wardrobe.js"></script>
+  <script defer src="bauhaus-collection.js?v=20261213-layout2"></script>
+  <script defer src="room-drawers.js?v=20261213-layout2"></script>
+  <script defer src="wardrobe.js?v=20261213-layout2"></script>
   <script defer src="room-walk.js"></script>
   <script defer src="walk-stick.js"></script>
-  <script defer src="interior-finishes.js?v=plain-walls"></script>
-  <script defer src="room-plan.js"></script>
-  <script defer src="room-map.js"></script>
+  <script defer src="interior-finishes.js?v=20261213-layout2"></script>
+  <script defer src="room-everyday.js"></script>
+  <script defer src="room-props.js"></script>
+  <script defer src="room-plan.js?v=20261213-layout2"></script>
+  <script defer src="room-map.js?v=20261213-layout2"></script>
   <script defer src="room-weather.js"></script>
-  <script defer src="desk-lamp-model.js"></script>
-  <script defer src="room-lamp.js"></script>
-  <script defer src="room-layout.js"></script>
-  <script defer src="room-layout-scene.js"></script>
-  <script defer src="room-layout-view.js"></script>
+  <script defer src="desk-lamp-model.js?v=20261213-layout2"></script>
+  <script defer src="room-lamp.js?v=20261213-layout2"></script>
+  <script defer src="room-layout.js?v=20261213-layout2"></script>
+  <script defer src="room-layout-scene.js?v=20261213-layout2"></script>
+  <script defer src="room-layout-inventory.js"></script>
+  <script defer src="room-layout-elevation.js"></script>
+  <script defer src="room-layout-board.js"></script>
+  <script defer src="room-layout-gestures.js"></script>
+  <script defer src="room-layout-view.js?v=20261213-layout2"></script>
   <script defer src="assets/bed-shading.js"></script>
-  <script defer src="bauhaus-bed.js"></script>
+  <script defer src="bauhaus-bed.js?v=20261213-layout2"></script>
   <script defer src="bauhaus-chair.js"></script>
   <script defer src="bauhaus-door.js"></script>
   <script defer src="assets/twinhome-curtains.js"></script>
-  <script defer src="curtain-fabric.js"></script>
-  <script defer src="bauhaus-curtains.js"></script>
+  <script defer src="curtain-fabric.js?v=20261213-layout2"></script>
+  <script defer src="bauhaus-curtains.js?v=20261213-layout2"></script>
   <script defer src="assets/window-view.js"></script>
-  <script defer src="bauhaus-window.js"></script>
-  <script defer src="window-control.js"></script>
-  <script defer src="bedroom.js"></script>
-  <script defer src="object-inspector.js"></script>
-  <script defer src="artwork-view.js"></script>
-  <script defer src="cabinet-view.js"></script>
+  <script defer src="bauhaus-window.js?v=20261213-layout2"></script>
+  <script defer src="window-control.js?v=20261213-layout2"></script>
+  <script defer src="bedroom.js?v=20261213-layout2"></script>
+  <script defer src="object-inspector.js?v=20261213-layout2"></script>
+  <script defer src="artwork-view.js?v=20261213-layout2"></script>
+  <script defer src="cabinet-view.js?v=20261213-layout2"></script>
   <script defer src="home.js"></script>
 </head>
 <body>
   <main class="room" aria-label="包豪斯互动卧室">
-    <p id="shelf-help" class="sr-only">拖动环顾卧室，使用左下角摇杆、方向键或 WASD 移动，按住 Ctrl 下蹲，空格跳跃，Home 键到书柜前。选择平面图上的书桌或床头柜，双击或连点两下抽面开合各层。双击衣柜移门或嵌拉手可滑开、合上。双击书柜门或抽屉开合。双击床头画或花瓶可取下观察。双击或连点两下右床头柜上的台灯、线控开关或「台灯」按钮即可开关台灯。用键盘聚焦「台灯」按钮后，按 Enter 或空格即可切换。双击或连点两下房门可开门，再次双击门扇或门洞关门。双击门旁开关或吸顶灯可切换房间照明。拖动窗扇玻璃或拉手可推拉，双击或连点两下可开合。房间聚焦时按 [ 或 ] 可分别开合左右窗扇。双击窗帘布或轨道可开合窗帘，也可单击「窗帘」按钮或聚焦后按 Enter 或空格。滚轮或双指可缩放。</p>
+    <p id="shelf-help" class="sr-only">拖动环顾卧室，使用左下角摇杆、方向键或 WASD 移动，按住 Ctrl 下蹲，空格跳跃，Home 键到书柜前。选择平面图上的书桌或床头柜，双击或连点两下抽面开合各层。双击衣柜移门或嵌拉手可滑开、合上。双击书柜门或抽屉开合。双击床头画或花瓶可取下观察。双击或连点两下灯罩或「台灯」按钮开关台灯，双击灯杆或底座查看模型。用键盘聚焦「台灯」按钮后，按 Enter 或空格即可切换。双击或连点两下房门可开门，再次双击门扇或门洞关门。双击门旁开关或吸顶灯可切换房间照明。双击或连点两下窗扇玻璃或拉手可开合，双击打开的窗口也可关窗。双击窗帘布、轨道或「窗帘」按钮可开合窗帘，也可聚焦按钮后按 Enter 或空格。滚轮或双指可缩放。</p>
     <div class="shelf-view" id="cabinet-stage">
       <canvas id="cabinet-canvas" tabindex="0" aria-label="三维卧室与家具" aria-describedby="shelf-help"></canvas>
     </div>
@@ -73,7 +80,7 @@
         <button type="button" data-archive-sound aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>音效</button>
         <button id="room-light-toggle" type="button" aria-pressed="false" title="双击开启吸顶灯"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16M6 7h12l3 6H3zM12 17v4m-6-5-2 3m14-3 2 3"/></svg>吸顶灯</button>
         <button id="desk-lamp-toggle" type="button" aria-pressed="false" title="双击开启台灯"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21h11m-4 0 4-9-8-7M4 8l6-5 5 5-6 6zM4 13l-2 2m6 1-1 2"/></svg>台灯</button>
-        <button id="curtain-toggle" type="button" aria-pressed="true" title="合上窗帘" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20M4 4v16h5l-2-7q4-4 4-9M20 4v16h-5l2-7q-4-4-4-9M4 13h3m10 0h3"/></svg>窗帘</button>
+        <button id="curtain-toggle" type="button" aria-pressed="true" title="双击合上窗帘" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20M4 4v16h5l-2-7q4-4 4-9M20 4v16h-5l2-7q-4-4-4-9M4 13h3m10 0h3"/></svg>窗帘</button>
       </div>
     </div>
     <p id="room-loading" role="status">正在打开卧室…</p>
@@ -114,6 +121,7 @@
   </dialog>
 
   <dialog class="room-inspector" id="vase-inspector" aria-label="观察白瓷花瓶" aria-describedby="vase-hint">
+    <button type="button" class="inspector-reset" data-reset-view>恢复视角</button>
     <button type="button" class="detail-control room-inspector-return" id="vase-return" aria-label="关闭花瓶预览" autofocus><span class="close-icon" aria-hidden="true"></span></button>
     <canvas class="room-inspector-canvas" id="vase-canvas" tabindex="0" aria-label="可旋转的立体花瓶"></canvas>
     <div class="room-inspector-actions">
@@ -121,11 +129,12 @@
       <button id="vase-arrange" type="button">移动布置</button>
       <button id="vase-store" type="button">放入仓库</button>
     </div>
-    <p class="room-inspector-hint" id="vase-hint">拖动旋转<span class="room-inspector-escape"> · 滚轮缩放 · Esc 放回</span></p>
+    <p class="room-inspector-hint" id="vase-hint">拖动旋转 · 双指或滚轮缩放<span class="room-inspector-escape"> · Esc 放回</span></p>
     <p class="sr-only">也可用方向键旋转，Home 键回正。</p>
   </dialog>
 
   <dialog class="room-inspector" id="furniture-inspector" aria-labelledby="furniture-name">
+    <button type="button" class="inspector-reset" data-reset-view>恢复视角</button>
     <button type="button" class="detail-control room-inspector-return" id="furniture-return" aria-label="关闭模型预览" autofocus><span class="close-icon" aria-hidden="true"></span></button>
     <canvas class="room-inspector-canvas" id="furniture-canvas" tabindex="0" aria-label="可旋转的立体家具模型"></canvas>
     <div class="room-inspector-actions">
@@ -133,7 +142,7 @@
       <button id="furniture-arrange" type="button">移动布置</button>
       <button id="furniture-store" type="button">放入仓库</button>
     </div>
-    <p class="room-inspector-hint">拖动旋转 · 滚轮缩放</p>
+    <p class="room-inspector-hint">拖动旋转 · 双指或滚轮缩放</p>
   </dialog>
 
 </body>

@@ -11,18 +11,19 @@
   function create({room,plan,opaque}){
     const T=window.THREE;
     const zone=clearance(plan);
-    const x=(zone.right-54)/1000,z0=(zone.top+5)/1000,z1=(zone.bottom-5)/1000;
+    const wallOffset=.054;
+    const x=zone.right/1000-wallOffset,z0=(zone.top+5)/1000,z1=(zone.bottom-5)/1000;
     const track={kind:'line',x0:x,z0,x1:x,z1};
     const railThickness=.024;
-    // TwinHome's ceiling profile has a 16 mm centre, 17/45 height ratio,
-    // and three 4.5 mm clips. Mount them to the ceiling, with the folded
-    // lower edge 20–28 mm off the floor. Each side parks outside the glazing.
-    const mount=plan.room.height/1000-(.016+railThickness*17/90+.0045);
-    const state={width:z1-z0,mount,height:mount-.020,fold:'wave',opening:1};
+    // The wall-mounted rail sits above the opening. The hem hangs behind
+    // the desktop, within the same reserved strip for the full sweep.
+    const mount=(plan.window.head+180)/1000;
+    const hem=.10;
+    const state={width:z1-z0,mount,height:mount-hem,fold:'wave',opening:1};
     const foldDepth=.034;
     const curtain=window.CET_TWINHOME_CURTAINS.createTrackCurtain({
-      track,state,foldDepth,parkedWidth:.315,rail:true,railStyle:'ceiling',railThickness,
-      fabric:window.CET_CURTAIN_FABRIC.create()
+      track,state,foldDepth,parkedWidth:.315,rail:true,railStyle:'square',railThickness,wallOffset,
+      fabric:window.CET_CURTAIN_FABRIC.create(state.height)
     });
     const {group}=curtain;
     // The mirrored leaf runs in the opposite track direction. Orient both
@@ -37,7 +38,7 @@
     window.CET_CURTAIN_FABRIC.dress?.(group,foldDepth);
     const glides=group.getObjectByName('straight-curtain-glides');
     const leaves=['left','right'].map(side=>group.getObjectByName('straight-curtain-'+side).geometry);
-    // The longer drop increases drift at the hem. Stagger only the free edge
+    // Stagger only the free edge
     // beyond the final glide so the 12 mm centre overlap can close cleanly.
     function separateHems(opening){
       const gap=.004*(1-T.MathUtils.smoothstep(opening,0,.035));

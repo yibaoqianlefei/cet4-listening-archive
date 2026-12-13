@@ -1,21 +1,6 @@
 (() => {
   'use strict';
 
-  // A UTF-8 ObjectLoader header precedes the aligned, shared vertex buffers.
-  function decode(buffer){
-    const length=new DataView(buffer).getUint32(0,true);
-    const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,4,length)));
-    const base=4+Math.ceil(length/4)*4;
-    for(const {data} of doc.geometries){
-      for(const attr of [...Object.values(data.attributes),data.index]){
-        const [offset,count]=attr.array;
-        const ArrayType=attr.type==='Float32Array'?Float32Array:Uint16Array;
-        attr.array=new ArrayType(buffer,base+offset,count);
-      }
-    }
-    return doc;
-  }
-
   // Give the recesses depth even in the cabinet inspector, which has no shadow map.
   function shadeBack(T,mesh,spaces){
     const bays=spaces.filter(s=>s.layer && !s.drawerId);
@@ -48,18 +33,10 @@
 
   async function create(renderer){
     const T=window.THREE,asset=window.CET_BAUHAUS_ASSETS;
-    const bytes=Uint8Array.from(atob(asset.models),c=>c.charCodeAt(0));
-    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
-    const loader=new T.TextureLoader();
-    const [models,wood,grain]=await Promise.all([
-      asset.binary?new Response(stream).arrayBuffer().then(decode):new Response(stream).json(),
-      loader.loadAsync(asset.wood),loader.loadAsync(asset.grain)
+    const assets=window.CET_ROOM_ASSETS;
+    const [root,[wood,grain]]=await Promise.all([
+      assets.model(asset.models),assets.woodMaps(renderer,asset.wood,asset.grain)
     ]);
-    wood.colorSpace=T.SRGBColorSpace;
-    for(const texture of [wood,grain]){
-      texture.wrapS=texture.wrapT=T.RepeatWrapping;
-      texture.anisotropy=Math.min(8,renderer?.capabilities?.getMaxAnisotropy()??4);
-    }
     const solid=(color,roughness,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
     const materials={
       ash:new T.MeshPhysicalMaterial({map:wood,bumpMap:grain,roughnessMap:grain,
@@ -68,7 +45,6 @@
       track:solid(0x565c5b,.43,.72),
       black:new T.MeshPhysicalMaterial({color:0x202024,roughness:.34,clearcoat:.27,clearcoatRoughness:.32})
     };
-    const root=new T.ObjectLoader().parse(models);
     return asset.metadata.map((entry,index)=>{
       const object=root.children[index];
       if(object.userData.cabinetId!==entry.id)throw Error('定制柜数据不匹配 '+entry.id);

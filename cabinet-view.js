@@ -8,7 +8,7 @@
   };
   const clamp = (n,a,b) => Math.min(b,Math.max(a,n));
 
-  function createCurtainControl({curtains,weather,reduced,clearTaps,requestDraw,onStatus}){
+  function createCurtainControl({curtains,weather,reduced,clearTaps,confirmTap,requestDraw,onStatus}){
     const button=document.querySelector('#curtain-toggle');
     const storageKey='cet-bedroom-curtains';
     let open=true;
@@ -21,7 +21,7 @@
     }
     function syncButton(){
       button.setAttribute('aria-pressed',String(open));
-      button.title=open?'合上窗帘':'拉开窗帘';
+      button.title=open?'双击合上窗帘':'双击拉开窗帘';
     }
     function toggle(){
       clearTaps();
@@ -47,9 +47,11 @@
     apply(level);
     syncButton();
     button.hidden=false;
-    button.addEventListener('click',toggle);
+    button.addEventListener('click',event=>{
+      if(event.detail===0 || confirmTap('curtain-button',event))toggle();
+    });
     const bounds=new window.THREE.Box3().setFromObject(curtains.group).expandByScalar(.08);
-    return {bounds,tick,toggle,actionLabel:()=>'双击'+button.title,
+    return {bounds,tick,toggle,actionLabel:()=>button.title,
       get moving(){return started!==null;},get opening(){return level;}};
   }
 
@@ -69,7 +71,7 @@
     renderer.shadowMap.needsUpdate=true;
     const scene=new T.Scene();
     const camera=new T.PerspectiveCamera(36,1,.01,100);
-    const model=new T.ObjectLoader().parse(spec.model);
+    const model=await window.CET_ROOM_ASSETS.model(spec.model);
     const {entryDoor,roomSurfaces,wardrobe,roomDrawers,weather,curtains,slidingWindow,artwork,vase,lamp,deskLamp,layoutScene}=
       await window.CET_BEDROOM.install(scene,renderer,model);
     const roomPlan=window.CET_BEDROOM_DATA.plan,{layout}=layoutScene;
@@ -117,7 +119,7 @@
     }
     const vaseView=window.CET_OBJECT_INSPECTOR.create({
       ...inspection,object:vase,dialog:vaseDialog,canvas:document.querySelector('#vase-canvas'),
-      button:document.querySelector('#vase-return'),freeOrbit:true,restPitch:.17,
+      button:document.querySelector('#vase-return'),freeOrbit:true,restPitch:.32,
       makePreview(){
         const detailed=window.CET_VASE_MODEL.create();
         bouquet=detailed.flowers;
@@ -140,14 +142,28 @@
     previewTop.aoMap=null;
     const furnitureView=window.CET_OBJECT_INSPECTOR.create({
       ...inspection,dialog:furnitureDialog,canvas:document.querySelector('#furniture-canvas'),
-      button:document.querySelector('#furniture-return'),freeOrbit:true,restPitch:.18,
+      button:document.querySelector('#furniture-return'),freeOrbit:true,
       viewPose(object){
-        if(object===layoutScene.object('bed'))return {pitch:.36,yaw:-.59-object.parent.rotation.y,zoom:coarse.matches?1.12:1.35};
-        if(object===layoutScene.object('chair'))return {pitch:.22,yaw:-1.02-object.parent.rotation.y,zoom:1};
-        return null;
+        const id=object.userData.layoutItem;
+        if(id==='rug')return {pitch:1.12,yaw:-.18};
+        if(id==='chair')return {pitch:.36,yaw:-1.02};
+        if(id==='bed')return {pitch:.54,yaw:-.58};
+        if(furnitureDialog.classList.contains('editing-pose'))return {pitch:.38,yaw:-.45};
+        const p=object.userData.previewPose;
+        if(p)return p;
+        // Some room assets were authored facing the wall. Read the model's
+        // forward vector instead of Euler.y, which is ambiguous at 180°.
+        const front=new T.Vector3(0,0,1).applyQuaternion(object.quaternion);
+        const yaw=-.59-Math.atan2(front.x,front.z);
+        const flat=['mouse','keyboard','cup','pens'].includes(id);
+        return {pitch:flat?.79:id==='deskLamp'?.26:.40,yaw:id==='deskLamp'?-.31:yaw};
       },
       makePreview(object){
         const copy=object.clone();
+        if(object===layoutScene.object('rug')){
+          copy.material=object.material.clone();
+          copy.material.aoMap=null;
+        }
         object.userData.upgradePreview?.(copy);
         // Desk accessories live on independent pivots and are absent from this preview.
         if(object===layoutScene.object('desk')){
@@ -166,7 +182,119 @@
     ]);
     const furnitureAction=document.querySelector('#furniture-store');
     let inspectedFurniture;
+    // Observation still uses the inspector orbit. Only the controls edit the saved pose.
+    const editor=document.createElement('section');
+    editor.className='pose-editor';
+    editor.innerHTML=`
+      <h3></h3><label>放置位置<select aria-label="放置位置"></select></label>
+      <div class="pose-presets" role="group" aria-label="摆放方式"></div>
+      <details><summary>精细调整</summary><div class="pose-axes"></div></details>
+      <p class="pose-size"></p><p class="pose-status" role="status"></p>
+      <div class="pose-footer"><button type="button" data-cancel>取消</button><button type="button" data-apply>确认放置</button></div>
+      <p class="orbit-note">拖动模型只改变观察视角</p>`;
+    furnitureDialog.append(editor);
+    const destination=editor.querySelector('select'),presets=editor.querySelector('.pose-presets');
+    const poseStatus=editor.querySelector('.pose-status'),applyPose=editor.querySelector('[data-apply]');
+    let pendingFrame=0,currentTrial=null,anchor=null;
+    for(const [key,label] of [['tilt','前后倾转'],['roll','左右侧转']]){
+      const row=document.createElement('div');
+      row.innerHTML=`<label>${label}<span><input type="number" min="-180" max="180" aria-label="${label}度数">°</span></label>
+        <div class="pose-range"><button type="button" aria-label="${label}减少一度">−</button>
+        <input aria-label="${label}" type="range" name="${key}" min="-180" max="180" step="1">
+        <button type="button" aria-label="${label}增加一度">＋</button></div>`;
+      editor.querySelector('.pose-axes').append(row);
+      const slider=row.querySelector('input[type=range]'),number=row.querySelector('input[type=number]');
+      slider.oninput=queuePose;
+      number.oninput=()=>{slider.value=number.value;queuePose();};
+      number.onchange=()=>{number.value=slider.value;};
+      row.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{
+        slider.value=Number(slider.value)+(i?1:-1);queuePose();
+      });
+    }
+    const tilt=editor.querySelector('[name=tilt]'),roll=editor.querySelector('[name=roll]');
+    function queuePose(){
+      applyPose.disabled=true;
+      if(!pendingFrame)pendingFrame=requestAnimationFrame(()=>refreshPose());
+    }
+    function refreshPose(chosen){
+      cancelAnimationFrame(pendingFrame);pendingFrame=0;
+      if(!furnitureDialog.open||!furnitureDialog.classList.contains('editing-pose'))return;
+      if(chosen){tilt.value=chosen.tilt;roll.value=chosen.roll;}
+      const x=+tilt.value,z=+roll.value;
+      for(const slider of [tilt,roll]){
+        const number=slider.closest('.pose-range').parentNode.querySelector('input[type=number]');
+        if(document.activeElement!==number)number.value=slider.value;
+      }
+      for(const b of presets.children)b.setAttribute('aria-pressed',String(b.dataset.set===x+','+z));
+      const trial=currentTrial=chosen||layout.preview(inspectedFurniture,{tilt:x,roll:z},destination.value,anchor);
+      furnitureView.orientPreview(x,z);
+      const {width:w,height:h,depth:d}=trial.item;
+      const area=layout.spaces().find(a=>a.key===destination.value);
+      const stock=destination.value==='stock';
+      editor.querySelector('.pose-size').textContent='宽 × 深 × 高　'+[w,d,h??layoutScene.measure(inspectedFurniture,x,z).height].join(' × ')+' mm';
+      applyPose.textContent=stock?'保存角度':trial.message&&trial.ok?'确认调整':'确认放置';
+      applyPose.disabled=!trial.ok;
+      poseStatus.dataset.error=String(!trial.ok);
+      poseStatus.textContent=stock?'只保存角度，物品保留在仓库。':!trial.ok?trial.message+' · 请换个位置或摆法':
+        [trial.message,area?.height?'余高 '+trial.remaining+' mm':'可放置','确认后可在图上微调'].filter(Boolean).join(' · ');
+    }
+    function loadPresets(initial){
+      const options=layout.choices(inspectedFurniture,destination.value,anchor);
+      presets.replaceChildren();
+      for(const c of options){
+        const b=document.createElement('button');
+        b.type='button';b.dataset.set=c.tilt+','+c.roll;b.textContent=c.label;
+        b.dataset.invalid=String(!c.ok);
+        const hint=document.createElement('small');
+        hint.textContent=!c.ok?(c.message.includes('对角线')?'长度超限':c.message):c.recommended?'推荐':'可选';
+        b.title=c.message||c.label;
+        b.append(hint);b.onclick=()=>refreshPose(c);
+        presets.append(b);
+      }
+      const choice=initial&&options.find(c=>c.tilt===initial.tilt&&c.roll===initial.roll);
+      if(initial&&!choice){tilt.value=initial.tilt;roll.value=initial.roll;refreshPose();}
+      else refreshPose(choice||options.find(c=>c.recommended)||options[0]);
+    }
+    destination.onchange=()=>loadPresets();
+    function openPose(id,spaceKey,draft){
+      const item=layout.list().find(i=>i.id===id);
+      if(!item?.turnable)return;
+      inspectedFurniture=id;
+      anchor=draft?.pose||item.placement;
+      destination.replaceChildren();
+      if(!item.placement)destination.add(new Option('仓库 · 仅保存角度','stock'));
+      if(item.nativeKind==='floor')destination.add(new Option('地面','floor'));
+      destination.add(new Option('空白墙面','wall'));
+      const groups=new Map();
+      for(const a of layout.spaces()){
+        const [host]=a.label.split(' · ');
+        if(!groups.has(a.support)){
+          const group=document.createElement('optgroup');group.label=host;
+          groups.set(a.support,group);destination.append(group);
+        }
+        groups.get(a.support).append(new Option(a.label+(a.height?' · '+a.height+' mm':''),a.key));
+      }
+      const target=anchor?.support?anchor.support+'/'+(anchor.layer||'top'):anchor?item.kind:'stock';
+      destination.value=spaceKey||target;
+      furnitureName.textContent=item.label;
+      editor.querySelector('h3').textContent=item.label+' · 摆放方式';
+      editor.querySelector('details').open=false;
+      furnitureDialog.classList.add('editing-pose');
+      furnitureView.setObject(layoutScene.object(id));
+      if(furnitureView.open({fromRoom:false}))loadPresets(draft?.trial||
+        (destination.value===target?item.angles:null));
+    }
+    editor.querySelector('[data-cancel]').onclick=()=>furnitureView.abort();
+    applyPose.onclick=()=>{
+      if(!currentTrial?.ok||pendingFrame)return;
+      const id=inspectedFurniture;
+      const result=layout.orient(id,currentTrial,destination.value,currentTrial.placement);
+      if(!result.ok){poseStatus.dataset.error='true';poseStatus.textContent=result.message;return;}
+      furnitureView.abort();
+      layoutView.showOriented(id);
+    };
     function inspectLayoutItem(id,fromRoom=false){
+      furnitureDialog.classList.remove('editing-pose');
       const item=layout.list().find(model=>model.id===id);
       if(!item)return false;
       const {view,action}=views.get(id) ?? {view:furnitureView,action:furnitureAction};
@@ -174,17 +302,15 @@
         inspectedFurniture=id;
         furnitureName.textContent=item.label;
         furnitureView.setObject(layoutScene.object(id));
-      }
-      if(view===furnitureView){
         const arrange=document.querySelector('#furniture-arrange');
         arrange.hidden=!item.placement;
-        arrange.textContent=item.initiallyStored?'布置物品':item.spaces?(id==='bookcase'?'抽屉与层板':'台面与抽屉'):'移动布置';
+        arrange.textContent=item.spaces?'细部布置':'移动布置';
       }
       if(id==='vase')document.querySelector('#vase-arrange').hidden=!item.placement;
       action.textContent=item.placement?'放入仓库':'取出布置';
       return view.open({fromRoom:fromRoom && Boolean(item.placement)});
     }
-    const layoutView=window.CET_ROOM_LAYOUT_VIEW.create({plan:roomPlan,layout,onInspect:inspectLayoutItem});
+    const layoutView=window.CET_ROOM_LAYOUT_VIEW.create({plan:roomPlan,layout,onInspect:inspectLayoutItem,onOrient:openPose,onClose:requestDraw});
     function inspectorAction(id,view){
       const item=layout.list().find(model=>model.id===id);
       if(!item)return;
@@ -214,7 +340,9 @@
     });
     layout.subscribe(()=>{
       resetSelection();
-      inspection.invalidate();
+      // Batch background shadow passes while the user edits the floor plan.
+      renderer.shadowMap.needsUpdate=true;
+      if(!layoutView.isOpen)requestDraw();
     });
     const wood=new T.TextureLoader().load(window.CABINET_WOOD_TEXTURE_URL,requestDraw);
     wood.colorSpace=T.SRGBColorSpace;wood.wrapS=wood.wrapT=T.RepeatWrapping;
@@ -449,7 +577,7 @@
       }
       const sliding=wardrobe.tick(time,reduced.matches);
       const drawerMotion=roomDrawers.tick(time,reduced.matches);
-      layoutScene.updateDrawers();
+      if(frontsChanged||drawerMotion.changed)layoutScene.updateDrawers();
       const geometryChanged=doorChanged || frontsChanged || sliding.changed || drawerMotion.changed || clothChanged || windowChanged;
       const geometryMoving=entryDoor.moving || frontsMoving || !!sliding.speed || !!drawerMotion.speed || curtainControl?.moving || windowControl?.moving;
       window.CET_SOUND?.drawerMotion(Math.max(drawerSpeed,sliding.speed,drawerMotion.speed));
@@ -457,7 +585,7 @@
       const animate=walking || geometryMoving || doorChanged || lampChanged || sliding.changed || drawerMotion.changed;
       motionResolution(time,walking||geometryMoving||drag?.moved||zoomChanged,animate);
       zoomChanged=false;
-      refreshShadows(time,geometryChanged,geometryMoving||!!drag?.sash?.from);
+      refreshShadows(time,geometryChanged,geometryMoving);
       renderer.render(scene,camera);
       if(animate)requestDraw();
       else if(changingWeather&&!frame)weatherTimer=setTimeout(requestDraw,32);
@@ -467,17 +595,17 @@
       for(let node=object;node;node=node.parent)if(!node.visible)return false;
       return true;
     }
-    function pointRay(event,captured=false){
+    function pointRay(event){
       const r=screenRect(),p=screenPoint(event.clientX,event.clientY);
       if(!r.width || !r.height)return false;
-      if(!captured && (p.x<r.left || p.x>r.left+r.width || p.y<r.top || p.y>r.top+r.height))return false;
+      if(p.x<r.left || p.x>r.left+r.width || p.y<r.top || p.y>r.top+r.height)return false;
       mouse.set((p.x-r.left)/r.width*2-1,1-(p.y-r.top)/r.height*2);
       camera.updateMatrixWorld();ray.setFromCamera(mouse,camera);
       return true;
     }
     function target(event) {
       if(nav.travelling || !pointRay(event))return null;
-      const hit=ray.intersectObject(model,true).find(visibleHit);
+      const hit=model.parent.visible&&ray.intersectObject(model,true).find(visibleHit);
       if(!hit && !ray.ray.intersectsBox(entryDoor.bounds) && !layoutScene.intersects(ray.ray) && !lamp.bounds.some(bounds=>ray.ray.intersectsBox(bounds)) &&
          !(curtainControl && ray.ray.intersectsBox(curtainControl.bounds)) &&
          !(windowControl && ray.ray.intersectsBox(windowControl.bounds)))return null;
@@ -490,11 +618,21 @@
       if(surface?.object.userData.windowGlass){
         const solid=contacts.find(point=>!point.object.userData.windowGlass && visibleHit(point));
         if(solid?.object.userData.windowSash)surface=solid;
+        else {
+          // Clicking overlapping panes should close the open sash, even on the rear track.
+          const openPane=contacts.find(({object})=>object.userData.windowGlass &&
+            slidingWindow.opening[object.userData.windowSash]>0);
+          if(openPane)surface=openPane;
+        }
       }
       if(surface){
         if(surface.object.userData.entryDoor)return 'entry-door';
         if(surface.object.userData.curtain)return 'curtains';
-        const side=surface.object.userData.windowSash;
+        let side=surface.object.userData.windowSash;
+        if(surface.object.userData.windowGap){
+          const gapSide=surface.uv.x<.5?'left':'right';
+          if(slidingWindow.opening[gapSide]>0)side=gapSide;
+        }
         if(side && windowControl)return curtainControl?.opening===0?'curtains':'sash/'+side;
         const {wallArt,roomVase,roomLight,wardrobeId,roomDrawer,layoutItem}=surface.object.userData;
         if(roomLight)return roomLight;
@@ -515,11 +653,9 @@
       canvas.title=hit==='desk-lamp'?deskLamp.actionLabel():'';
       if(hit==='entry-door')canvas.title=entryDoor.actionLabel();
       if(hit==='curtains')canvas.title=curtainControl.actionLabel();
-      if(hit?.startsWith('sash/')){
-        canvas.style.cursor='ew-resize';
-        canvas.title=windowControl.actionLabel(hit.slice(5));
-      }
+      if(hit?.startsWith('sash/'))canvas.title=windowControl.actionLabel(hit.slice(5));
       if(hit?.startsWith('layout/'))canvas.title='双击查看模型';
+      if(hit==='layout/deskLamp')canvas.title='双击灯杆或底座查看台灯';
     }
     canvas.addEventListener('pointerdown',e=>{
       if(e.pointerType==='touch'){
@@ -531,13 +667,12 @@
       }
       // A left thumb captured by the movement pad is not part of a canvas pinch.
       if(!e.isPrimary && !(e.pointerType==='touch' && touches.size===1 && nav.usingStick)){
-        clearTaps();windowControl?.release(drag?.sash);drag=null;return;
+        clearTaps();drag=null;return;
       }
       if(e.button!==0){clearTaps();return;}
       canvas.setPointerCapture(e.pointerId);
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,target:target(e),
         time:e.timeStamp,tolerance:e.pointerType==='touch'?8:5};
-      if(drag.target?.startsWith('sash/'))drag.sash=windowControl.grab(drag.target.slice(5),ray.ray);
     });
     canvas.addEventListener('pointermove',e=>{
       if(middleZoom?.id===e.pointerId) {
@@ -570,16 +705,6 @@
         return;
       }
       clearTaps();
-      if(drag.sash){
-        const horizontal=mobile?.rotated?Math.abs(dy)>=Math.abs(dx):Math.abs(dx)>=Math.abs(dy);
-        if(!drag.moved && !horizontal)drag.sash=null;
-        else{
-          drag.moved=true;
-          if(pointRay(e,true))windowControl.slide(drag.sash,ray.ray);
-          canvas.style.cursor='ew-resize';
-          return;
-        }
-      }
       drag.moved=true;
       if(mobile?.rotated)nav.look(dy,-dx);
       else nav.look(dx,dy);
@@ -593,25 +718,21 @@
       if(e.pointerId!==drag?.id)return;
       const tap=drag; drag=null;
       canvas.style.cursor='grab';
-      if(tap.moved && tap.sash){
-        if(pointRay(e,true))windowControl.slide(tap.sash,ray.ray);
-        windowControl.release(tap.sash);
-        return;
-      }
-      const hit=target(e);
-      if(tap.moved || !hit || hit!==tap.target || e.timeStamp-tap.time>450 ||
+      if(tap.moved || !tap.target || e.timeStamp-tap.time>450 ||
          Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>=tap.tolerance){clearTaps();return;}
-      if((hit==='desk-lamp' || hit==='curtains') && e.pointerType==='mouse')canvas.style.cursor='pointer';
+      const hit=target(e);
+      if(hit!==tap.target){clearTaps();return;}
+      if(e.pointerType==='mouse')canvas.style.cursor='pointer';
       if(!confirmTap('scene/'+hit,e))return;
-      if(hit==='entry-door'){
-        nav.toggleDoor();
-        if(e.pointerType==='mouse'){canvas.style.cursor='pointer';canvas.title=entryDoor.actionLabel();}
-        return;
-      }
       if(hit.startsWith('sash/')){
         const side=hit.slice(5);
         windowControl.toggle(side);
         if(e.pointerType==='mouse')canvas.title=windowControl.actionLabel(side);
+        return;
+      }
+      if(hit==='entry-door'){
+        nav.toggleDoor();
+        if(e.pointerType==='mouse'){canvas.style.cursor='pointer';canvas.title=entryDoor.actionLabel();}
         return;
       }
       if(hit==='curtains'){
@@ -643,7 +764,6 @@
       settleView();
       if(middleZoom?.id===e.pointerId)middleZoom=null;
       if(drag?.id===e.pointerId){
-        windowControl?.release(drag.sash);
         drag=null;clearTaps();canvas.style.cursor='grab';
       }
     });
@@ -657,14 +777,6 @@
     },{passive:false});
     canvas.addEventListener('keydown',e=>{
       if(e.ctrlKey || e.metaKey || e.altKey)return;
-      if(windowControl && (e.code==='BracketLeft'||e.code==='BracketRight'||e.key==='['||e.key===']')){
-        e.preventDefault();
-        if(e.repeat || drag)return;
-        clearTaps();
-        if(curtainControl?.opening===0)onStatus('请先拉开窗帘。');
-        else windowControl.toggle(e.code==='BracketLeft'||e.key==='['?'left':'right');
-        return;
-      }
       switch(e.key) {
         case '+': case '=': zoomAt(camera.zoom*1.18);break;
         case '-': zoomAt(camera.zoom/1.18);break;
@@ -685,7 +797,7 @@
       onAvailability(true);requestDraw();
     });
     weather.connect(requestDraw);
-    const curtainControl=curtains && createCurtainControl({curtains,weather,reduced,clearTaps,requestDraw,onStatus});
+    const curtainControl=curtains && createCurtainControl({curtains,weather,reduced,clearTaps,confirmTap,requestDraw,onStatus});
     const windowControl=slidingWindow && window.CET_WINDOW_CONTROL.create({slidingWindow,requestDraw,reduced,onStatus});
     lamp.connect(requestDraw,confirmTap);
     deskLamp.connect(requestDraw,onStatus,confirmTap);

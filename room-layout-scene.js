@@ -7,7 +7,7 @@
       bed:'包豪斯双人床',closet:'衣柜',desk:'书桌',chair:'包豪斯悬臂椅',nightW:'左床头柜',nightE:'右床头柜',bookcase:'书柜',
       cup:'咖啡杯碟',pens:'铅笔筒',monitor:'显示器',folders:'资料夹组',
       mouse:'鼠标',keyboard:'键盘',speaker:'桌面音箱',
-      vase:'白瓷玫瑰花瓶',deskLamp:'双节弹簧台灯',artwork:'床头艺术画'
+      vase:'白瓷玫瑰花瓶',deskLamp:'平衡臂台灯',artwork:'床头艺术画'
     };
     const drawers=new Map(),contents=[];
     const registry=new Map(),items=[],surfaceHeights=new Map();
@@ -16,7 +16,7 @@
 
     function register(id,kind,geometry,home,supportHeight=0){
       const object=roots[id];
-      if(!object || (!object.isMesh&&!object.children.length))return;
+      if(!object || (!geometry.prop&&!object.isMesh&&!object.children.length))return;
       const pivot=new T.Group();
       pivot.name='Layout: '+id;
       pivot.position.set(home.x/1000,supportHeight,home.z/1000);
@@ -25,7 +25,12 @@
       if(geometry.initiallyStored)pivot.add(object);
       else pivot.attach(object);
       object.traverse(mesh=>{if(mesh.isMesh)mesh.userData.layoutItem=id;});
+      object.userData.layoutItem=id;
       const item={id,label:labels[id],kind,...geometry,home:{...home,turn:0}};
+      for(const area of item.spaces||[]){
+        const key=area.layer?id+'/'+area.layer:id;
+        area.elevation=toMillimeters(surfaceHeights.get(key));
+      }
       registry.set(id,{object,pivot,bounds:new T.Box3(),supportHeight,home:item.home});
       items.push(item);
     }
@@ -88,6 +93,13 @@
       return spaces;
     }
 
+    // Textiles have their own floor layer below the furniture, outside walking obstacles.
+    const rug=window.CET_INTERIOR_FINISHES.rug;
+    roots.rug=room.getObjectByName('Woven rug');
+    if(roots.rug){
+      register('rug','rug',{label:'包豪斯地毯',width:rug.width,depth:rug.depth,height:rug.height},
+        {x:rug.x+rug.width/2,z:rug.z+rug.depth/2});
+    }
     for(const [id,[x,z,width,depth]] of Object.entries(plan.items)){
       if(!roots[id]?.children.length)continue;
       const center={x:x+width/2,z:z+depth/2};
@@ -140,16 +152,32 @@
         initiallyStored:true,acceptsSurface:true,spaces:areas},
         {x:plan.room.width/2,z:plan.room.depth/2});
     }
-    // The lamp's footprint includes the inline switch and plug resting next to the base.
-    function decoration(id,support,width,depth,offsetX=0,offsetZ=0){
-      roots[id].localToWorld(point.set(offsetX,0,offsetZ));
+    const props=window.CET_ROOM_PROPS;
+    for(const def of props.catalog){
+      const {id,label,kind,width,depth,height,pitch,yaw}=def;
+      const object=roots[id]=new T.Group();
+      object.name=label;
+      object.userData.previewPose={pitch,yaw};
+      register(id,kind,{label,width,depth,height,prop:true,initiallyStored:true,
+        radius:['shuttle','aloe','thermos'].includes(id)?width/2:undefined},
+        kind==='surface'?{x:3800,z:2260}:kind==='wall'?{x:3460,z:3734}:{x:1190,z:2330},
+        kind==='wall'?1.206:0);
+      registry.get(id).definition=def;
+    }
+    function ensure(id){
+      const entry=registry.get(id);
+      if(entry?.definition&&!entry.object.children.length)props.build(entry.object,entry.definition);
+      return entry?.object;
+    }
+    function decoration(id,support,width,depth,offsetX=0){
+      roots[id].localToWorld(point.set(offsetX,0,0));
       box.setFromObject(roots[id],true);
       register(id,'surface',{width,depth,height:Math.ceil((box.max.y-box.min.y)*1000)},{
         x:toMillimeters(point.x),z:toMillimeters(point.z),support
       },surfaceHeights.get(support));
     }
     decoration('vase','nightW',158,158);
-    decoration('deskLamp','nightE',285,242,-.057,.028);
+    decoration('deskLamp','nightE',346,162,-.069);
     // Preserve the original meshes and their interaction metadata when detaching desk accessories.
     const desk=roots.desk;
     roots.keyboard=desk.getObjectByName('键盘底板');
@@ -175,7 +203,9 @@
       const size=box.getSize(new T.Vector3());
       const width=Math.ceil(size.x*1000),depth=Math.ceil(size.z*1000);
       const height=Math.ceil((box.max.y-surfaceHeights.get('desk'))*1000);
-      register(id,'surface',{width,depth,height},{
+      // The original desktop set was modelled facing west. Its footprint
+      // already includes that quarter turn, but the displayed angle must too.
+      register(id,'surface',{width,depth,height,localTurn:1},{
         x:toMillimeters(point.x),z:toMillimeters(point.z),support:'desk'
       },surfaceHeights.get('desk'));
     }
@@ -184,28 +214,89 @@
     register('artwork','wall',{width:toMillimeters(box.max.x-box.min.x),depth:45},
       {x:toMillimeters(point.x),z:toMillimeters(point.z)});
 
-    // Separately measure the lamp foot, moving arms and shade so low objects can fit beneath them.
+    // Preserve the authored base centres. Upper parts (shade and bouquet)
+    // also need clearance when two tall objects share the same surface.
     for(const item of items){
       if(['vase','pens','speaker'].includes(item.id))item.radius=Math.max(item.width,item.depth)/2;
-      if(item.id!=='deskLamp')continue;
-      const bottom=surfaceHeights.get('nightE');
-      item.parts=[];
-      for(const node of roots.deskLamp.children){
-        const a=new T.Box3().setFromObject(node,true);
-        if(a.isEmpty())continue;
-        const size=a.getSize(new T.Vector3()),center=a.getCenter(new T.Vector3());
-        item.parts.push({dx:toMillimeters(center.x)-item.home.x,dz:toMillimeters(center.z)-item.home.z,
-          width:Math.ceil(size.x*1000),depth:Math.ceil(size.z*1000),low:Math.floor((a.min.y-bottom)*1000),
-          high:Math.ceil((a.max.y-bottom)*1000)});
+      if(item.id==='vase'){
+        item.parts=[{radius:82,high:277},{dx:-1,dz:18,width:337,depth:199,low:277,high:item.height,canOverhang:true}];
       }
+      if(item.id!=='deskLamp')continue;
+      item.parts=[{dx:69,dz:-8,radius:75,high:60},
+        {dx:69,dz:-8,width:210,depth:62,low:35,high:490},
+        {dx:-103,dz:19,width:142,depth:128,low:338,high:505}];
     }
     const shadeDesk=window.CET_STUDY_DESK.tabletop(desk);
-    const layout=window.CET_ROOM_LAYOUT.create({plan,items});
+    // Use actual vertices rather than rotating an already padded bounding box.
+    // The model stays untouched while the inspector is editing a proposed pose.
+    const measurements=new Map();
+    // Resolve curved edges to a one-millimetre strip. The four corners of
+    // each strip bound all its vertices, including the rim of the lamp.
+    function silhouette(strips,center){
+      const lower=[],upper=[];
+      function append(chain,x,z,sign){
+        while(chain.length>1){
+          const a=chain.at(-2),b=chain.at(-1);
+          if(sign*((b.x-a.x)*(z-a.z)-(b.z-a.z)*(x-a.x))>0)break;
+          chain.pop();
+        }
+        chain.push({x,z});
+      }
+      for(const column of [...strips.keys()].sort((a,b)=>a-b)){
+        const {min,max}=strips.get(column);
+        for(const edge of [column,column+1]){
+          append(lower,edge,min,1);
+          append(upper,edge,max,-1);
+        }
+      }
+      return lower.concat(upper.reverse()).map(p=>({x:p.x-center.x*1000,z:p.z-center.z*1000}));
+    }
+    function measure(id,tilt,roll){
+      const key=id+'/'+tilt+'/'+roll;
+      if(measurements.has(key))return measurements.get(key);
+      const {pivot}=registry.get(id),object=ensure(id);
+      const rotation=new T.Matrix4().makeRotationFromEuler(new T.Euler(tilt*Math.PI/180,0,roll*Math.PI/180,'YXZ'));
+      pivot.updateWorldMatrix(true,true);
+      const local=rotation.multiply(pivot.matrixWorld.clone().invert());
+      const bounds=new T.Box3(),p=new T.Vector3(),matrix=new T.Matrix4();
+      const components=[];
+      object.traverse(mesh=>{
+        if(!mesh.isMesh)return;
+        matrix.multiplyMatrices(local,mesh.matrixWorld);
+        const vertices=mesh.geometry.attributes.position;
+        const part=new T.Box3(),strips=id==='deskLamp'?new Map():null;
+        for(let i=0;i<vertices.count;i++){
+          part.expandByPoint(p.fromBufferAttribute(vertices,i).applyMatrix4(matrix));
+          if(!strips)continue;
+          const x=Math.floor(p.x*1000),z=p.z*1000;
+          const span=strips.get(x);
+          if(span){span.min=Math.min(span.min,z);span.max=Math.max(span.max,z);}
+          else strips.set(x,{min:z,max:z});
+        }
+        if(part.isEmpty())return;
+        bounds.union(part);
+        if(strips)components.push({part,strips});
+      });
+      const size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
+      const mm=value=>Math.ceil(value*1000-1e-5);
+      const result={width:mm(size.x),depth:mm(size.z),height:mm(size.y),
+        offset:{x:-center.x,y:-bounds.min.y,z:-center.z}};
+      if(components.length)result.parts=components.map(({part:b,strips})=>{
+        const mid=b.getCenter(new T.Vector3()).sub(center).multiplyScalar(1000);
+        const span=b.getSize(new T.Vector3());
+        return {dx:mid.x,dz:mid.z,width:mm(span.x),depth:mm(span.z),outline:silhouette(strips,center),
+          low:Math.floor((b.min.y-bounds.min.y)*1000),high:mm(b.max.y-bounds.min.y)};
+      });
+      if(measurements.size>=192)measurements.delete(measurements.keys().next().value);
+      measurements.set(key,result);
+      return result;
+    }
+    const layout=window.CET_ROOM_LAYOUT.create({plan,items,measure});
     function atHome(placement,home){
       return placement && placement.x===home.x && placement.z===home.z &&
         placement.turn===home.turn && placement.support===home.support;
     }
-    const travel=new T.Vector3(),orientation=new T.Quaternion();
+    const travel=new T.Vector3(),orientation=new T.Quaternion(),up=new T.Vector3(0,1,0);
     function updateDrawers(){
       for(const content of contents){
         const {drawer,base,pivot,bounds,object}=content;
@@ -222,23 +313,32 @@
       contents.length=0;
       let changedRoom=false;
       const placed=layout.list();
-      for(const {id,kind,placement,initiallyStored,drawerClearance} of placed){
+      for(const {id,kind,placement,initiallyStored,drawerClearance,angles,offset,height} of placed){
         const {pivot,object,bounds,supportHeight,home}=registry.get(id);
         pivot.visible=Boolean(placement);
         const stillHome=initiallyStored?!placement:atHome(placement,home);
+        if(kind==='rug')object.material.aoMapIntensity=stillHome?.92:0;
         if(kind!=='surface' && !stillHome)changedRoom=true;
         for(const reveal of reveals.get(id) ?? [])reveal.visible=!stillHome;
-        if(!placement)continue;
+        if(!placement&&!angles){
+          if(object.userData.tilted){pivot.rotation.set(0,0,0);object.userData.tilted=false;}
+          continue;
+        }
+        ensure(id);
+        if(!placement){
+          pivot.rotation.set(angles.tilt*Math.PI/180,0,angles.roll*Math.PI/180,'YXZ');
+          object.userData.tilted=true;
+          continue;
+        }
         const key=placement.layer?placement.support+'/'+placement.layer:placement.support;
         let y=kind==='surface'?surfaceHeights.get(key):supportHeight;
-        if(id==='chair'){
-          const rug=window.CET_INTERIOR_FINISHES.rug;
-          if(placement.x>=rug.x&&placement.x<=rug.x+rug.width&&placement.z>=rug.z&&placement.z<=rug.z+rug.depth){
-            y=rug.height/1000;
-          }
-        }
+        if(kind==='wall'&&angles)y=1.65-height/2000;
+        if(id==='chair'||kind==='floor'&&registry.get(id).definition)y=layout.rugHeight(placement.x,placement.z)/1000;
         pivot.position.set(placement.x/1000,y,placement.z/1000);
-        pivot.rotation.y=-placement.turn*Math.PI/2;
+        const yaw=-placement.turn*Math.PI/2;
+        pivot.rotation.set((angles?.tilt||0)*Math.PI/180,yaw,(angles?.roll||0)*Math.PI/180,'YXZ');
+        if(offset)pivot.position.add(point.set(offset.x,offset.y,offset.z).applyAxisAngle(up,yaw));
+        object.userData.tilted=!!angles;
         if(drawers.has(key))contents.push({drawer:drawers.get(key),base:pivot.position.clone(),pivot,bounds,object});
         pivot.updateWorldMatrix(true,true);
         bounds.setFromObject(object);
@@ -253,8 +353,14 @@
     layout.subscribe(sync);
     sync();
     return {
-      layout,updateDrawers,
-      object:id=>registry.get(id)?.object,
+      layout,updateDrawers,measure,
+      object:ensure,
+      appendPropSurfaces(target){
+        for(const {id} of props.catalog){
+          const {pivot,object}=registry.get(id);
+          if(pivot.visible)target.push(...object.children);
+        }
+      },
       intersects:ray=>[...registry.values()].some(({pivot,bounds})=>pivot.visible && ray.intersectsBox(bounds))
     };
   }

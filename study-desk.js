@@ -256,16 +256,11 @@
 
   async function install(room,renderer,plan){
     const T=window.THREE;
-    const bytes=Uint8Array.from(atob(window.CET_DESK_MODEL),c=>c.charCodeAt(0));
-    const packed=new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')));
-    const desk=new T.ObjectLoader().parse(await packed.json());
-    const urls=window.CET_DESK_FINISHES,loader=new T.TextureLoader();
-    const [grain,detail]=await Promise.all([loader.loadAsync(urls.oak),loader.loadAsync(urls.detail)]);
-    grain.colorSpace=T.SRGBColorSpace;
-    for(const t of [grain,detail]){
-      t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-    }
-    const lacquerGrain=new T.DataTexture(Uint8Array.from(atob(urls.lacquer),c=>c.charCodeAt(0)),64,64,T.RedFormat);
+    const assets=window.CET_ROOM_ASSETS,urls=window.CET_DESK_FINISHES;
+    const [desk,[grain,detail]]=await Promise.all([
+      assets.model(window.CET_DESK_MODEL),assets.woodMaps(renderer,urls.oak,urls.detail)
+    ]);
+    const lacquerGrain=new T.DataTexture(assets.bytes(urls.lacquer),64,64,T.RedFormat);
     lacquerGrain.wrapS=lacquerGrain.wrapT=T.RepeatWrapping;lacquerGrain.repeat.set(54,192);
     lacquerGrain.magFilter=T.LinearFilter;lacquerGrain.minFilter=T.LinearMipmapLinearFilter;
     lacquerGrain.generateMipmaps=true;lacquerGrain.needsUpdate=true;
@@ -312,17 +307,17 @@
       const host=items.find(i=>i.id==='desk').placement;
       if(!host)return;
       const props=items.filter(({placement:p})=>p?.support==='desk'&&!p.layer);
-      const signature=JSON.stringify([host,...props.map(i=>[i.id,i.placement])]);
+      const signature=JSON.stringify([host,...props.map(i=>[i.id,i.placement,i.angles])]);
       if(previous===signature)return;
       previous=signature;
       ctx.setTransform(surface.width/1400,0,0,surface.height/600,surface.width/2,surface.height/2);
       ctx.fillStyle='#fff';ctx.fillRect(-700,-300,1400,600);
-      for(const {id,placement:p,width,depth} of props){
+      for(const {id,placement:p,width,depth,angles} of props){
         desk.worldToLocal(point.set(p.x/1000,.75,p.z/1000));
         ctx.save();ctx.translate(point.x*1000,point.z*1000);ctx.rotate((p.turn-host.turn-1)*Math.PI/2);
-        const [w,d]=id==='monitor'?[108,169]:[width,depth];
-        const round=['mouse','cup','pens','speaker','vase','deskLamp'].includes(id);
-        if(id==='deskLamp')ctx.translate(53,-35);
+        const [w,d]=!angles&&id==='monitor'?[108,169]:[width,depth];
+        const round=!angles&&['mouse','cup','pens','speaker','vase','deskLamp','shuttle','aloe'].includes(id);
+        if(round&&id==='deskLamp')ctx.translate(69,-8);
         for(const [pad,alpha] of [[1,.32],[4,.24],[9,.16],[15,.105],[22,.075],[32,.04]]){
           ctx.globalAlpha=alpha;ctx.fillStyle='#000';ctx.beginPath();
           if(round)ctx.ellipse(0,0,(id==='deskLamp'?75:w/2)+pad,(id==='deskLamp'?75:d/2)+pad,0,0,Math.PI*2);

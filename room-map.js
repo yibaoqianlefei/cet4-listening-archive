@@ -62,7 +62,9 @@
         destination(index,name,[-width/2,-depth/2,width,depth],`translate(${x} ${z}) rotate(${turn*90})`);
       }
     }
-    layout?.subscribe(syncFurniture);
+    // Coalesce edits while the plan covers the room, or the map is collapsed.
+    let furnitureDirty=false;
+    layout?.subscribe(()=>{furnitureDirty=true;});
     syncFurniture();
 
     const left=new THREE.Vector3(), right=new THREE.Vector3(),center=new THREE.Vector3();
@@ -74,6 +76,10 @@
     let previous='';
     function update(){
       if(details.hidden||!details.open)return;
+      if(furnitureDirty){
+        syncFurniture();
+        furnitureDirty=false;
+      }
       if(entryDoor&&entryDoor.angle!==doorAngle){
         doorAngle=entryDoor.angle;
         entryLeaf.setAttribute('transform',`rotate(${90-doorAngle*180/Math.PI} ${door.x} ${d})`);

@@ -144,7 +144,6 @@
           fill(c,'#233e52',2672,0,20,datum);
         }else{
           fill(c,'#dfd4b9',0,0,825,datum);
-          fill(c,'#27465a',820,0,38,datum);
         }
         fill(c,'#273c48',-150,datum-11,span+300,17);
         fill(c,'#e0c49a',-150,datum+6,span+300,6);

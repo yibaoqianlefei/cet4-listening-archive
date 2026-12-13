@@ -48,7 +48,8 @@
       const offset=rotated(part.dx||0,part.dz||0,pose.turn);
       const radius=part.radius;
       return {...outline({x:pose.x+offset.x,z:pose.z+offset.z,turn:radius?0:pose.turn},
-        radius?radius*2:part.width,radius?radius*2:part.depth),radius,low:part.low||0,high:part.high||item.height};
+        radius?radius*2:part.width,radius?radius*2:part.depth),radius,low:part.low||0,high:part.high||item.height,
+        canOverhang:part.canOverhang};
     });
   }
   function openingArea(item,pose){
@@ -76,14 +77,36 @@
     return a.x===b.x && a.z===b.z && a.turn===b.turn && a.support===b.support && a.layer===b.layer;
   }
 
-  function create({plan,items}){
+  function create({plan,items,measure}){
     const catalog=new Map(items.map(item=>[item.id,item]));
     const listeners=new Set(), homes=new Map(), entries=new Map();
+    // Store angles alongside the placement so undo, grouped storage and reload
+    // all use the same extents. Never mutate the authored measurements.
+    const authored=new Map();
+    for(const item of items){
+      if(item.kind==='rug'||item.kind==='floor'&&!item.prop)continue;
+      item.turnable=true;
+      item.nativeKind=item.kind;
+      authored.set(item.id,{kind:item.kind,width:item.width,depth:item.depth,height:item.height,
+        parts:item.parts,radius:item.radius,offset:null,angles:null});
+    }
+    function setShape(item,angles){
+      const base=authored.get(item.id);
+      if(!base)return;
+      Object.assign(item,base);
+      if(!angles||!Number.isFinite(angles.tilt)||!Number.isFinite(angles.roll))return;
+      const {tilt,roll,kind}=angles;
+      if(kind!=='wall'&&kind!=='surface'&&!(kind==='floor'&&base.kind==='floor'))return;
+      if(!tilt&&!roll&&kind===base.kind)return;
+      Object.assign(item,{parts:null,radius:null},measure(item.id,tilt,roll),{kind,angles:{tilt,roll,kind}});
+    }
     const boundary={left:0,right:plan.room.width,top:0,bottom:plan.room.depth};
     const fixed=Object.entries(plan.items).filter(([id])=>!catalog.has(id))
       .map(([id,[x,z,width,depth]])=>({id,label:fixedLabels[id]??'固定家具',atHome:true,
         area:outline({x:x+width/2,z:z+depth/2},width,depth)}));
     const supports=items.filter(item=>item.kind==='floor' && item.acceptsSurface);
+    const hostsById=new Map(supports.map(host=>[host.id,[host]]));
+    const occupiedParts=new WeakMap();
     const zone=window.CET_BAUHAUS_CURTAINS?.clearance?.(plan);
     const curtain=zone&&outline({x:(zone.left+zone.right)/2,z:(zone.top+zone.bottom)/2},
       zone.right-zone.left,zone.bottom-zone.top);
@@ -127,11 +150,29 @@
       const bounds=host.surfaceBounds??{x:0,z:0,width:host.width-36,depth:host.depth-36};
       return Array.isArray(bounds)?bounds:[bounds];
     }
-    function fits(item,local,space){
+    function fits(item,local,space,footprint=parts(item,local)){
       if(space.layer!==local.layer || (space.height && item.height>space.height))return false;
       const bounds=outline(space,space.width,space.depth);
-      return parts(item,local).every(box=>includes(bounds,box) &&
-        !space.blocked?.some(b=>intersects(box,outline(b,b.width,b.depth))));
+      return footprint.every((box,index)=>{
+        if(!includes(bounds,box)&&!(box.canOverhang&&!space.layer)){
+          // Empty corners of a rotated component box can protrude past
+          // the surface even when the whole curved component is inside.
+          const profile=item.parts?.[index].outline;
+          if(!profile||!profile.every(p=>{
+            const {x,z}=rotated(p.x,p.z,local.turn);
+            return local.x+x>=bounds.left-epsilon&&local.x+x<=bounds.right+epsilon&&
+              local.z+z>=bounds.top-epsilon&&local.z+z<=bounds.bottom+epsilon;
+          }))return false;
+        }
+        return !space.blocked?.some(b=>intersects(box,outline(b,b.width,b.depth)));
+      });
+    }
+    // One world-space index per saved layout. A suggestion can try hundreds
+    // of poses while the cabinet and its drawer clearances stay unchanged.
+    let spaceIndex;
+    function spaceByKey(key){
+      spaceIndex??=new Map(spaces().map(area=>[area.key,area]));
+      return spaceIndex.get(key);
     }
     function spaces(){
       const result=[];
@@ -143,36 +184,47 @@
           return {x:p.x+support.x,z:p.z+support.z,
             width:support.turn%2?area.depth:area.width,depth:support.turn%2?area.width:area.depth};
         };
-        for(const area of surfaces(host)){
+        // Every level shares the cabinet front, even for a square or narrow bay.
+        const areas=surfaces(host),defaultPull=areas.find(a=>a.travel)?.travel;
+        for(const area of areas){
+          const pull=area.travel||defaultPull;
+          const frontTurn=normalizeTurn(support.turn+(pull?Math.round(Math.atan2(-pull.x,pull.z)*2/Math.PI):0));
+          const drawerTurn=area.travel?frontTurn:undefined;
           result.push({...transform(area),key:host.id+'/'+(area.layer||'top'),support:host.id,layer:area.layer,
-            label:host.label+' · '+(area.label||'台面'),height:area.height,
+            label:host.label+' · '+(area.label||'台面'),height:area.height,elevation:area.elevation,drawerTurn,frontTurn,
             blocked:(area.blocked||[]).map(b=>({...transform(b),label:b.label}))});
         }
       }
       return result;
     }
-    function wallPose({x,z}){
-      const inset=catalog.get('artwork')?.home.z||29;
+    function wallPose({x,z},id,item=catalog.get(id)){
+      const inset=item?.angles||id==='guitar'?item.depth/2+1:catalog.get('artwork')?.home.z||29;
       const w=boundary.right,d=boundary.bottom;
       const near=[z,w-x,d-z,x];
       const turn=near.indexOf(Math.min(...near));
       return {x:[x,w-inset,x,inset][turn],z:[inset,z,d-inset,z][turn],turn};
     }
-    function wallError(item,pose){
+    function wallError(item,pose,obstacles){
       const vertical=pose.turn%2,at=vertical?pose.z:pose.x;
       const lo=at-item.width/2,hi=at+item.width/2;
-      if(lo<0||hi>(vertical?boundary.bottom:boundary.right))return '画框超出墙面。';
+      if(lo<0||hi>(vertical?boundary.bottom:boundary.right))return '物件超出墙面。';
       const win=plan.window;
       if(pose.turn===1&&win&&lo<win.y+win.width&&hi>win.y)return '这里是窗户，请移到窗边空墙。';
       const doorEnd=plan.door.x+plan.door.width;
       if(pose.turn===2&&lo<doorEnd+190&&hi>plan.door.x)return '请避开房门和开关。';
       const frame=outline(pose,item.width,item.depth);
-      if(curtain&&intersects(frame,curtain))return '这里要给落地窗帘留出空间。';
-      if(floorAreas().some(o=>highCabinets.has(o.id)&&intersects(frame,o.area)))return '这里被高柜遮挡。';
+      if(!includes(boundary,frame)||item.depth>450)return '墙面物件过厚，请调平或改放台面。';
+      for(const other of items){
+        if(other.kind!=='wall'||other.id===item.id)continue;
+        const p=current(other);
+        if(p&&intersects(frame,outline(p,other.width,other.depth)))return '这里已有「'+other.label+'」。';
+      }
+      if(curtain&&intersects(frame,curtain))return '这里要给窗帘留出空间。';
+      if((obstacles??floorAreas()).some(o=>highCabinets.has(o.id)&&intersects(frame,o.area)))return '这里被高柜遮挡。';
       return '';
     }
     function allowed(item,turn){
-      return Number.isFinite(turn)&&(item.id==='chair'||item.kind==='surface'||Number.isInteger(turn));
+      return Number.isFinite(turn)&&(item.id==='chair'||item.kind==='rug'||item.kind==='surface'||Number.isInteger(turn));
     }
     function readPosition(item,position){
       if(!position || !Number.isFinite(position.x) || !Number.isFinite(position.z) ||
@@ -186,7 +238,7 @@
           local:null;
       }
       if(item.kind==='wall'){
-        const pose=wallPose(position);
+        const pose=wallPose(position,item.id);
         return pose.turn===turn?pose:null;
       }
       return includes(boundary,outline(position,item.width,item.depth))?{x,z,turn}:null;
@@ -264,18 +316,20 @@
       }catch{}
       for(const item of items){
         const pose={...item.home,turn:item.home.turn??0};
-        if(item.kind==='surface'){
+        if(item.initiallyStored)homes.set(item.id,null);
+        else if(item.kind==='surface'){
           const owner=catalog.get(pose.support);
           homes.set(item.id,relative(pose,owner.id,{...owner.home,turn:owner.home.turn??0}));
-        }else homes.set(item.id,item.initiallyStored?null:pose);
+        }else homes.set(item.id,pose);
       }
       for(const item of items){
         const home=homes.get(item.id);
         const value=saved?.version===1 && Object.hasOwn(saved.entries??{},item.id)?saved.entries[item.id]:null;
-        const position=value?.position===null?null:(readPosition(item,value?.position)??home);
+        setShape(item,value?.angles);
+        const position=value?.position===null?null:(readPosition(item,value?.position)??(item.angles?null:home));
         const last=readPosition(item,value?.last)??position??home;
         const group=!position&&value?.group&&value.group===last?.support?value.group:undefined;
-        entries.set(item.id,{position,last,group});
+        entries.set(item.id,{position,last,group,angles:item.angles});
       }
       for(const item of items){
         const entry=entries.get(item.id);
@@ -290,6 +344,12 @@
 
     function current(item){
       return world(item,entries.get(item.id).position);
+    }
+    function rugHeight(x,z){
+      const rug=catalog.get('rug'),p=entries.get('rug')?.position;
+      if(!rug||!p)return 0;
+      const local=rotated(x-p.x,z-p.z,-p.turn);
+      return Math.abs(local.x)<=rug.width/2&&Math.abs(local.z)<=rug.depth/2?rug.height:0;
     }
     function list(){
       const counts=new Map();
@@ -325,7 +385,7 @@
       if(highCabinets.has(item.id)&&items.some(w=>{
         const p=w.kind==='wall'&&current(w);
         return p&&intersects(area,outline(p,w.width,w.depth));
-      }))return '高柜会挡住墙上的挂画。';
+      }))return '高柜会挡住墙上的物件。';
       const opening=openingArea(item,pose);
       if(opening && (!includes(boundary,opening) || blocksDoor(opening) ||
          obstacles.some(other=>other.id!==item.id && overlaps(opening,other.area)))){
@@ -336,30 +396,34 @@
       return '';
     }
 
-    function validate(id,candidate,obstacles){
-      const item=catalog.get(id);
+    function validate(id,candidate,obstacles,trial){
+      const item=trial||catalog.get(id);
       if(!item)return failure('未找到这个模型。');
       if(!candidate || !Number.isFinite(candidate.x) || !Number.isFinite(candidate.z) ||
         !allowed(item,candidate.turn))return failure('请先在平面图选择放置位置。');
       const {x,z}=candidate;
       const pose={x,z,turn:normalizeTurn(candidate.turn)};
-      const existing=current(item);
+      const existing=trial?null:current(item);
+      if(item.kind==='rug'){
+        return includes(boundary,outline(pose,item.width,item.depth))?success(pose):failure('地毯边缘超出房间。');
+      }
       if(item.kind==='floor'){
         const adjusted=clearCurtain(item,pose);
         const error=same(existing,adjusted)?'':floorError(item,adjusted,obstacles??floorAreas());
         return error?failure(error):success(adjusted,adjusted!==pose?'已避开窗帘预留区。':'');
       }
       if(item.kind==='wall'){
-        const point=wallPose(pose),error=wallError(item,point);
+        const point=wallPose(pose,id,item),error=wallError(item,point,obstacles);
         return error?failure(error):success(point);
       }
-      const preferred=candidate.support??existing?.support;
-      const ordered=preferred?[...supports.filter(({id})=>id===preferred),...supports.filter(({id})=>id!==preferred)]:supports;
+      const preferred=existing?.support;
+      let ordered=supports;
+      if(candidate.support||candidate.layer||trial)ordered=hostsById.get(candidate.support)??[];
+      else if(preferred)ordered=[...hostsById.get(preferred),...supports.filter(host=>host.id!==preferred)];
       let surfaceInUse=false;
       for(const host of ordered){
         const hostPose=current(host);
         if(!hostPose)continue;
-        if(candidate.layer && candidate.support!==host.id)continue;
         const placement={...pose,support:host.id,...(candidate.layer?{layer:candidate.layer}:{})};
         if(same(existing,placement))return success(placement);
         const local=relative(placement,host.id,hostPose);
@@ -368,23 +432,30 @@
         if(areas.length&&areas.every(area=>area.height && item.height>area.height)){
           return failure('物件超过此处净高，请选择更高的空间。');
         }
-        const area=areas.find(area=>fits(item,local,area));
+        const area=areas.find(area=>fits(item,local,area,footprint));
         if(!area)continue;
+        if(item.height&&area.elevation+item.height>plan.room.height-5)return failure('物件顶部超过天花板。');
         if(area.travel){
           const shift=rotated(area.travel.x,area.travel.z,hostPose.turn);
-          const obstacles=floorAreas().filter(o=>o.id!==host.id);
+          const others=obstacles??floorAreas();
           const obstructed=parts(item,placement).some(part=>{
             const path=outline({x:part.x+shift.x/2,z:part.z+shift.z/2},Math.abs(shift.x)+part.right-part.left,
               Math.abs(shift.z)+part.bottom-part.top);
-            return !includes(boundary,path)||obstacles.some(o=>intersects(path,o.area));
+            return !includes(boundary,path)||others.some(o=>o.id!==host.id&&o.id!==id&&intersects(path,o.area));
           });
           if(obstructed)
             return failure('拉出抽屉时会碰到家具或墙面。');
         }
-        const collision=items.find(other=>{
+        const collision=items.some(other=>{
           const position=entries.get(other.id).position;
-          return other.id!==id && other.kind==='surface' && position?.support===host.id && position.layer===local.layer &&
-            footprint.some(a=>parts(other,position).some(b=>a.low<b.high && b.low<a.high && intersects(a,b)));
+          if(other.id===id || other.kind!=='surface' || position?.support!==host.id || position.layer!==local.layer)return false;
+          // Saved local poses are immutable, including across undo/redo.
+          let occupied=occupiedParts.get(position);
+          if(!occupied){
+            occupied=parts(other,position);
+            occupiedParts.set(position,occupied);
+          }
+          return footprint.some(a=>occupied.some(b=>a.low<b.high && b.low<a.high && intersects(a,b)));
         });
         if(!collision)return success(placement);
         surfaceInUse=true;
@@ -399,6 +470,7 @@
       return {undo:past.length,redo:future.length,dirty};
     }
     function save(){
+      spaceIndex=null;
       try{
         const storage=window.localStorage;
         if(legacy && !storage.getItem(storageKey+'-backup'))storage.setItem(storageKey+'-backup',legacy);
@@ -419,7 +491,10 @@
     function restore(from,to,message){
       if(!from.length)return failure('没有可用的历史记录。');
       to.push(new Map(entries));
-      for(const [id,entry] of from.pop())entries.set(id,entry);
+      for(const [id,entry] of from.pop()){
+        if(entries.get(id)?.angles!==entry.angles)setShape(catalog.get(id),entry.angles);
+        entries.set(id,entry);
+      }
       const saved=save();
       return {...success(null,saved?message:'仅在本页生效，尚未保存。'),saved};
     }
@@ -437,7 +512,7 @@
       if(same(current(item),pose))return result;
       const before=new Map(entries);
       const stored=item.kind==='surface'?relative(pose,pose.support,current(catalog.get(pose.support))):{...pose};
-      entries.set(id,{position:stored,last:stored});
+      entries.set(id,{position:stored,last:stored,angles:item.angles});
       const conflicts=[];
       let count=0;
       for(const child of members(id)){
@@ -445,12 +520,12 @@
         if(group){
           const valid=validate(child.id,world(child,local));
           if(valid.ok&&valid.placement.support===id){
-            entries.set(child.id,{position:local,last:local});
+            entries.set(child.id,{position:local,last:local,angles:child.angles});
             count++;continue;
           }
           conflicts.push(child.label);
         }
-        entries.set(child.id,{position:null,last:local});
+        entries.set(child.id,{position:null,last:local,angles:child.angles});
       }
       if(conflicts.length&&!partial){
         for(const [key,value] of before)entries.set(key,value);
@@ -460,17 +535,121 @@
       const message=count?'已恢复'+item.label+'和 '+count+' 件物品。':'已布置'+item.label+'。';
       return record(before,pose,besideCurtain?message+'已留出窗帘空间。':message);
     }
+    // Preview with an isolated copy. Neither the live catalogue nor the user's
+    // placement is changed until the exact preview is confirmed.
+    function preview(id,{tilt,roll},destination,near){
+      const source=catalog.get(id);
+      if(!source?.turnable||!Number.isFinite(tilt)||!Number.isFinite(roll))return failure('此物品无法倾转。');
+      const prior=current(source),stock=destination==='stock';
+      const kind=stock?source.kind:['wall','floor'].includes(destination)?destination:'surface';
+      if(stock&&prior||kind==='floor'&&source.nativeKind!=='floor')return failure('请先选择有效的放置区域。');
+      const item={...source};
+      setShape(item,{tilt,roll,kind});
+      const result={item,tilt,roll,destination,placement:null,ok:true,message:''};
+      const reject=message=>({...result,ok:false,message});
+      if(stock)return result;
+      const key=kind==='surface'?destination:null;
+      const area=key&&spaceByKey(key);
+      const sameTarget=p=>p&&(key?p.support+'/'+(p.layer||'top')===key:source.kind===kind);
+      if(key&&!area)return reject('所选区域已不可用。');
+      if(area){
+        const limit=area.height??plan.room.height-area.elevation-5;
+        result.remaining=limit-item.height;
+        if(item.height>limit)return reject('超高 '+Math.ceil(item.height-limit)+' mm');
+        const long=Math.max(area.width,area.depth),short=Math.min(area.width,area.depth);
+        const min=Math.min(item.width,item.depth),max=Math.max(item.width,item.depth);
+        if(!item.parts){
+          if(min>short)return reject('短边超出 '+Math.ceil(min-short)+' mm');
+          if(max>Math.hypot(long,short))return reject('长边 '+max+' mm，超过区域对角线');
+        }
+      }
+      if(kind==='wall'&&item.depth>450)return reject('距墙太远，请调整至竖直。');
+      const anchor=sameTarget(near)?near:sameTarget(prior)?prior:null;
+      const p=suggest(id,key,anchor,item);
+      if(!p){
+        if(area){
+          const center=validate(id,{...area,turn:anchor?.turn??0},null,item);
+          if(center.message?.includes('拉出抽屉'))return reject(center.message);
+          if(!item.parts&&(item.width*item.depth>area.width*area.depth))return reject('底面面积超过可用区域');
+          if(!item.parts&&Math.max(item.width,item.depth)>Math.max(area.width,area.depth))
+            return reject('长边超出，未找到可用角度');
+        }
+        return reject(kind==='wall'?'没有合适的空白墙段。':'未找到空位，请移开物品或换个区域。');
+      }
+      result.placement=p;
+      if(anchor){
+        const changes=[];
+        const distance=Math.round(Math.hypot(p.x-anchor.x,p.z-anchor.z));
+        if(distance)changes.push('移位 '+distance+' mm');
+        if(Math.abs(p.turn-anchor.turn)>epsilon)changes.push('朝向改为 '+Math.round(normalizeTurn(p.turn+(item.localTurn||0)-(area?.frontTurn||0))*90)%360+'°');
+        result.message=changes.join('，');
+      }
+      return result;
+    }
+    function choices(id,destination,near){
+      const item=catalog.get(id);
+      if(!item?.turnable)return [];
+      const flat=['folio','keyboard','mouse','pen','journal','keys','glasses','earbuds','phone','tablet'].includes(id);
+      let poses=flat?[['平放',0,0],['长边立放',90,0],['短边立放',0,90]]:
+        [['直立',0,0],['侧放',0,90],['平放',-90,0]];
+      if(id==='folio')poses=[['封面朝上',0,0],['书脊朝上',0,-90],['竖放',90,0]];
+      if(id==='guitar')poses=destination==='wall'?[['正面挂放',0,0],['横向挂放',0,90]]:
+        [['琴弦朝上',-90,0],['侧放',0,90],['直立',0,0]];
+      if(id==='volumes')poses=[['立放',0,0],['侧放',0,90],['书脊朝上',-90,0]];
+      if(id==='shuttle')poses=[['羽裙朝下',0,0],['横放',0,90],['球头朝下',180,0]];
+      if(id==='pen')poses=[['平放',0,0],['笔夹朝侧',90,0],['笔夹朝下',180,0]];
+      if(id==='deskLamp')poses=[['底座朝下',0,0],['侧放',-90,0]];
+      if(id==='phone'||id==='tablet')poses=[['屏幕朝上',0,0],['屏幕朝下',180,0],['竖放',90,0]];
+      if(id==='desktop'||id==='laptop')poses=[['正常摆放',0,0]];
+      if(item.angles){
+        const {tilt,roll}=item.angles;
+        if(!poses.some(([,x,z])=>x===tilt&&z===roll))poses.push(['当前',tilt,roll]);
+      }
+      const list=poses.map(([label,tilt,roll])=>({label,...preview(id,{tilt,roll},destination,near)}));
+      const samePose=list.find(c=>c.ok&&c.tilt===(item.angles?.tilt??0)&&c.roll===(item.angles?.roll??0));
+      const preserve=item.angles||current(item)&&item.kind!=='wall'&&item.kind!=='floor';
+      const preferred=preserve&&samePose||list.find(c=>c.ok&&!c.message)||list.find(c=>c.ok);
+      if(preferred)preferred.recommended=true;
+      return list;
+    }
+    function checkPreview(trial,pose){
+      const result=validate(trial.item.id,pose,null,trial.item);
+      if(!result.ok)return result;
+      const p=result.placement;
+      if(trial.item.kind==='surface'&&p.support+'/'+(p.layer||'top')!==trial.destination)
+        return failure('请在所选区域内放置。');
+      return result;
+    }
+    function orient(id,angles,destination,exact){
+      const trial=preview(id,angles,destination,exact);
+      if(!trial.ok)return trial;
+      const item=catalog.get(id),before=new Map(entries);
+      let p=trial.placement;
+      if(exact){
+        const result=checkPreview(trial,exact);
+        if(!result.ok)return result;
+        p=result.placement;
+      }
+      setShape(item,trial.item.angles);
+      if(destination==='stock'){
+        entries.set(id,{position:null,last:null,angles:item.angles});
+        return record(before,null,'已保存物件角度。');
+      }
+      const local=item.kind==='surface'?relative(p,p.support,current(catalog.get(p.support))):p;
+      entries.set(id,{position:local,last:local,angles:item.angles});
+      return record(before,p,'已放置'+item.label+'。');
+    }
     function store(id){
       const item=catalog.get(id),entry=entries.get(id);
       if(!entry)return failure('未找到这个模型。');
       if(!entry.position)return success(null,item.label+'已在仓库中。');
       const before=new Map(entries);
-      entries.set(id,{position:null,last:entry.position});
+      entries.set(id,{position:null,last:entry.position,angles:entry.angles});
       let count=0;
       for(const other of items){
         const {position}=entries.get(other.id);
         if(position?.support===id){
-          entries.set(other.id,{position:null,last:position,group:id});
+          entries.set(other.id,{position:null,last:position,group:id,angles:other.angles});
           count++;
         }
       }
@@ -484,30 +663,37 @@
       extra.filter(value=>value>=min && value<=max).forEach(value=>values.add(value));
       return values;
     }
-    function suggest(id,spaceKey,near){
-      const item=catalog.get(id);
+    function suggest(id,spaceKey,near,trial){
+      const item=trial||catalog.get(id);
       if(!item)return null;
-      const previous=world(item,entries.get(id).last);
-      const space=spaceKey?spaces().find(s=>s.key===spaceKey):null;
+      const previous=trial&&trial.kind!==catalog.get(id).kind?null:world(item,entries.get(id).last);
+      const space=spaceKey?spaceByKey(spaceKey):null;
       if(spaceKey && (!space || item.kind!=='surface'))return null;
-      const desired=near?{...near,support:space?.support,layer:space?.layer}:space?{...space,turn:previous?.turn??0}:previous??item.home;
-      const obstacles=item.kind==='floor'?floorAreas():null;
+      const initialTurn=normalizeTurn((space?.frontTurn??0)-(item.localTurn??0));
+      const desired=near?{...near,support:space?.support,layer:space?.layer}:space?{...space,turn:previous?.turn??initialTurn}:previous??item.home;
+      const obstacles=item.kind==='surface'&&!space?.layer?undefined:floorAreas();
       for(const pose of near?[desired]:space?[previous,desired]:[desired,item.home]){
         if(!pose || (space && (pose.support!==space.support || pose.layer!==space.layer)))continue;
-        const result=validate(id,pose,obstacles);
+        const result=validate(id,pose,obstacles,trial);
         if(result.ok)return result.placement;
       }
       let best=null,distance=Infinity;
+      function turnCost(turn){
+        const rotation=Math.abs(desired.turn-turn);
+        return Math.min(rotation,4-rotation)*(trial&&near?5000:60);
+      }
       function tryCandidate(pose){
-        const rotation=Math.abs(desired.turn-pose.turn);
-        const score=Math.hypot(pose.x-desired.x,pose.z-desired.z)+Math.min(rotation,4-rotation)*60;
+        const score=Math.hypot(pose.x-desired.x,pose.z-desired.z)+turnCost(pose.turn);
         if(score>=distance)return;
-        const result=validate(id,pose,obstacles);
+        const result=validate(id,pose,obstacles,trial);
         if(result.ok){best=result.placement;distance=score;}
       }
       if(item.kind==='wall'){
-        for(const x of samples(item.width/2,plan.room.width-item.width/2,50,[desired.x])){
-          tryCandidate({x,z:item.home.z,turn:0});
+        for(const turn of [0,1,2,3]){
+          const length=turn%2?boundary.bottom:boundary.right;
+          for(const at of samples(item.width/2,length-item.width/2,50,[turn%2?desired.z:desired.x])){
+            tryCandidate({x:[at,boundary.right,at,0][turn],z:[0,at,boundary.bottom,at][turn],turn});
+          }
         }
       }else if(item.kind==='surface'){
         for(const host of supports){
@@ -525,14 +711,21 @@
                 occupied.push(outline(p,other.width,other.depth));
               }
             }
-            for(const turn of new Set([normalizeTurn(desired.turn-support.turn),0,1,2,3])){
+            const local=relative(desired,host.id,support);
+            for(const turn of new Set([local.turn,0,1,2,3])){
               const worldTurn=normalizeTurn(turn+support.turn);
+              const cost=turnCost(worldTurn);
+              if(cost>=distance)continue;
               const box=outline({x:0,z:0,turn},item.width,item.depth);
+              // Preserve the other coordinate if only one edge overhangs after a tilt.
+              const cx=Math.max(area.left-box.left,Math.min(area.right-box.right,local.x));
+              const cz=Math.max(area.top-box.top,Math.min(area.bottom-box.bottom,local.z));
               const xs=samples(area.left-box.left,area.right-box.right,40,
-                [surface.x,...occupied.flatMap(b=>[b.left-box.right,b.right-box.left])]);
+                [cx,surface.x,...occupied.flatMap(b=>[b.left-box.right,b.right-box.left])]);
               const zs=samples(area.top-box.top,area.bottom-box.bottom,40,
-                [surface.z,...occupied.flatMap(b=>[b.top-box.bottom,b.bottom-box.top])]);
+                [cz,surface.z,...occupied.flatMap(b=>[b.top-box.bottom,b.bottom-box.top])]);
               for(const x of xs){
+                if(Math.abs(x-local.x)+cost>distance+epsilon)continue;
                 for(const z of zs){
                   const offset=rotated(x,z,support.turn);
                   tryCandidate({x:support.x+offset.x,z:support.z+offset.z,turn:worldTurn,support:host.id,layer:surface.layer});
@@ -565,7 +758,7 @@
       listeners.add(listener);
       return ()=>listeners.delete(listener);
     }
-    return {list,spaces,wallPose,check:validate,place,store,suggest,subscribe,navigationPlan,history,last,retry:save,
+    return {list,spaces,wallPose,rugHeight,check:validate,place,store,orient,preview,choices,checkPreview,suggest,subscribe,navigationPlan,history,last,retry:save,
       undo:()=>restore(past,future,'已撤销。'),redo:()=>restore(future,past,'已重做。')};
   }
 
