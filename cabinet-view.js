@@ -61,6 +61,8 @@
     const mobile=window.CET_MOBILE_LANDSCAPE;
     const screenRect=()=>mobile?.rect(canvas) ?? canvas.getBoundingClientRect();
     const screenPoint=(x,y)=>mobile?.point(x,y) ?? {x,y};
+    const cabinetReady=window.CET_ROOM_ASSETS.model(spec.model);
+    const woodReady=new T.TextureLoader().loadAsync(window.CABINET_WOOD_TEXTURE_URL);
     const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
     const coarse=matchMedia('(any-pointer:coarse)');
     renderer.outputColorSpace=T.SRGBColorSpace;
@@ -71,9 +73,10 @@
     renderer.shadowMap.needsUpdate=true;
     const scene=new T.Scene();
     const camera=new T.PerspectiveCamera(36,1,.01,100);
-    const model=await window.CET_ROOM_ASSETS.model(spec.model);
-    const {entryDoor,roomSurfaces,wardrobe,roomDrawers,weather,curtains,slidingWindow,artwork,vase,lamp,deskLamp,layoutScene}=
-      await window.CET_BEDROOM.install(scene,renderer,model);
+    const [model,wood,bedroom]=await Promise.all([
+      cabinetReady,woodReady,window.CET_BEDROOM.install(scene,renderer,cabinetReady)
+    ]);
+    const {entryDoor,roomSurfaces,wardrobe,roomDrawers,weather,curtains,slidingWindow,artwork,vase,lamp,deskLamp,layoutScene}=bedroom;
     const roomPlan=window.CET_BEDROOM_DATA.plan,{layout}=layoutScene;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const updateMap=window.CET_ROOM_MAP.create(roomPlan,camera,(i,clicked)=>{
@@ -125,6 +128,17 @@
         bouquet=detailed.flowers;
         return detailed.scene;
       },
+      releasePreview(root){
+        bouquet=null;
+        const resources=new Set();
+        root.traverse(mesh=>{
+          if(!mesh.isMesh)return;
+          resources.add(mesh.geometry);
+          resources.add(mesh.material);
+          if(mesh.material.normalMap)resources.add(mesh.material.normalMap);
+        });
+        for(const resource of resources)resource.dispose();
+      },
       preparePreview(){
         showBouquet(true);
         vaseView.framePart(null);
@@ -140,6 +154,7 @@
     const furnitureName=document.querySelector('#furniture-name');
     const previewTop=layoutScene.object('desk').getObjectByName('frame-top').material.clone();
     previewTop.aoMap=null;
+    let previewRug;
     const furnitureView=window.CET_OBJECT_INSPECTOR.create({
       ...inspection,dialog:furnitureDialog,canvas:document.querySelector('#furniture-canvas'),
       button:document.querySelector('#furniture-return'),freeOrbit:true,
@@ -161,7 +176,7 @@
       makePreview(object){
         const copy=object.clone();
         if(object===layoutScene.object('rug')){
-          copy.material=object.material.clone();
+          copy.material=previewRug??=object.material.clone();
           copy.material.aoMap=null;
         }
         object.userData.upgradePreview?.(copy);
@@ -175,6 +190,10 @@
         for(const light of lights)light.removeFromParent();
         return copy;
       }
+    });
+    // Never retain a preview clone after its source is eligible for eviction.
+    furnitureDialog.addEventListener('close',()=>{
+      if(!furnitureDialog.open)furnitureView.setObject(null);
     });
     const views=new Map([
       ['vase',{view:vaseView,action:document.querySelector('#vase-store')}],
@@ -344,7 +363,6 @@
       renderer.shadowMap.needsUpdate=true;
       if(!layoutView.isOpen)requestDraw();
     });
-    const wood=new T.TextureLoader().load(window.CABINET_WOOD_TEXTURE_URL,requestDraw);
     wood.colorSpace=T.SRGBColorSpace;wood.wrapS=wood.wrapT=T.RepeatWrapping;
     wood.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     const woodRoles=new Set(['case','shelf','door-frame','lower-door','drawer-front','drawer-box','plinth']);
@@ -557,6 +575,51 @@
       }
       if(renderer.shadowMap.needsUpdate){lastShadow=time;shadowFrames=0;}
     }
+    // During a camera-only frame the room is rigid. Reuse world transforms
+    // and reject flat meshes whose bounding sphere reaches the lens but
+    // whose actual world box lies entirely outside it. Never cull casters
+    // on a frame that updates shadow maps.
+    const frustum=new T.Frustum(),viewProjection=new T.Matrix4();
+    const worldBoxes=new WeakMap(),candidates=[],outside=[];
+    let rebuildBoxes=true;
+    function collectBounds(mesh){
+      if(!mesh.isMesh||mesh.children.length||!mesh.frustumCulled||mesh.isInstancedMesh||mesh.isSkinnedMesh||
+        mesh.material.isShaderMaterial||mesh.material.displacementMap)return;
+      const g=mesh.geometry;
+      if(!g.boundingBox)g.computeBoundingBox();
+      let box=worldBoxes.get(mesh);
+      if(!box){box=new T.Box3();worldBoxes.set(mesh,box);}
+      box.copy(g.boundingBox).applyMatrix4(mesh.matrixWorld).expandByScalar(.001);
+      candidates.push(mesh);
+    }
+    function renderRoom(changed){
+      if(changed||renderer.shadowMap.needsUpdate){
+        rebuildBoxes=true;
+        // Release references to objects just returned to storage even when
+        // the camera then stays still and there is no follow-up frame.
+        candidates.length=0;
+        renderer.render(scene,camera);
+        return;
+      }
+      if(rebuildBoxes){
+        scene.traverseVisible(collectBounds);
+        rebuildBoxes=false;
+      }
+      frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      for(const mesh of candidates){
+        if(mesh.visible&&!frustum.intersectsBox(worldBoxes.get(mesh))){
+          mesh.visible=false;
+          outside.push(mesh);
+        }
+      }
+      scene.matrixWorldAutoUpdate=false;
+      try{renderer.render(scene,camera);}
+      finally{
+        scene.matrixWorldAutoUpdate=true;
+        for(const mesh of outside)mesh.visible=true;
+        outside.length=0;
+      }
+    }
     function draw(time) {
       frame=0;
       fitViewport();
@@ -586,7 +649,7 @@
       motionResolution(time,walking||geometryMoving||drag?.moved||zoomChanged,animate);
       zoomChanged=false;
       refreshShadows(time,geometryChanged,geometryMoving);
-      renderer.render(scene,camera);
+      renderRoom(geometryChanged||lampChanged);
       if(animate)requestDraw();
       else if(changingWeather&&!frame)weatherTimer=setTimeout(requestDraw,32);
     }
@@ -671,7 +734,9 @@
       }
       if(e.button!==0){clearTaps();return;}
       canvas.setPointerCapture(e.pointerId);
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,target:target(e),
+      // Most first touches start a look or pinch. Only pick a model if the
+      // gesture ends as a tap, still testing both ends of a nonzero motion.
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,target:e.pointerType==='touch'?undefined:target(e),
         time:e.timeStamp,tolerance:e.pointerType==='touch'?8:5};
     });
     canvas.addEventListener('pointermove',e=>{
@@ -718,10 +783,11 @@
       if(e.pointerId!==drag?.id)return;
       const tap=drag; drag=null;
       canvas.style.cursor='grab';
-      if(tap.moved || !tap.target || e.timeStamp-tap.time>450 ||
+      if(tap.moved || tap.target===null || e.timeStamp-tap.time>450 ||
          Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>=tap.tolerance){clearTaps();return;}
       const hit=target(e);
-      if(hit!==tap.target){clearTaps();return;}
+      if(tap.target===undefined)tap.target=tap.x===e.clientX&&tap.y===e.clientY?hit:target({clientX:tap.x,clientY:tap.y});
+      if(!hit||hit!==tap.target){clearTaps();return;}
       if(e.pointerType==='mouse')canvas.style.cursor='pointer';
       if(!confirmTap('scene/'+hit,e))return;
       if(hit.startsWith('sash/')){

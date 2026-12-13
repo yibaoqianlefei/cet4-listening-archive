@@ -30,9 +30,11 @@
     const compact=matchMedia('(pointer: coarse)').matches;
     let seed=1729;
     const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-    function canvas(w,h=w){
+    function canvas(w,h=w,readback=true){
       const c=document.createElement('canvas');c.width=w;c.height=h;
-      return c.getContext('2d');
+      // The grain pass reads the entire texture. Keep its pixels on the CPU
+      // until they are complete instead of stalling for a GPU readback.
+      return c.getContext('2d',readback?{willReadFrequently:true}:undefined);
     }
     function texture(ctx,channel,repeat=false,linear=false){
       const t=new T.CanvasTexture(ctx.canvas);
@@ -118,7 +120,7 @@
     // and window opening are inherited from the actual wall geometry.
     function mural(){
       const w=compact?768:1152,h=Math.round(w*2750/4500);
-      const c=canvas(2*w,2*h);
+      const c=canvas(2*w,2*h,false);
       for(let i=0;i<4;i++){
         const span=i<2?4200:3800;
         c.save();c.translate(i%2*w,Math.floor(i/2)*h);

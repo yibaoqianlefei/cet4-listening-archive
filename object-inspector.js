@@ -1,8 +1,17 @@
 (() => {
   'use strict';
 
-  function create({object,dialog,canvas,button,roomCamera,roomCanvas,roomScene,invalidate,
-    makePreview=source=>source.clone(),preparePreview=()=>{},freeOrbit=false,restPitch=0,viewPose}){
+  // Inspector dialogs are mutually exclusive. Share one GL context, shader
+  // cache and environment map, leaving the room's drawing buffer untouched.
+  const canvas=document.createElement('canvas');
+  let renderer,owner,idleTimer;
+  function trimBuffer(){
+    if(!owner&&renderer&&!renderer.getContext().isContextLost())
+      renderer.setDrawingBufferSize(1,1,1);
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)trimBuffer();});
+  function create({object,dialog,canvas:slot,button,roomCamera,roomCanvas,roomScene,invalidate,
+    makePreview=source=>source.clone(),preparePreview=()=>{},releasePreview,freeOrbit=false,restPitch=0,viewPose}){
     const T=window.THREE;
     const landscape=window.CET_MOBILE_LANDSCAPE;
     const rect=node=>landscape?.rect(node) ?? node.getBoundingClientRect();
@@ -16,15 +25,24 @@
     let pinch=null;
     let zoom=1,homePitch=restPitch,homeYaw=0,homeZoom=1;
     const mode='cubic-bezier(.24,.72,.29,1)';
-    let renderer, inspectCamera, inspectScene, pivot, preview, drag=null, flight=null, frame=0, origin=null;
-    let hidSource=false,returnFocus=null;
+    let inspectCamera, inspectScene, pivot, preview, drag=null, flight=null, frame=0, origin=null;
+    let hidSource=false,returnFocus=null,releaseTimer;
 
     function install(){
-      if(renderer)return !renderer.getContext().isContextLost();
-      try{
-        renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
-      }catch{return false;}
-      renderer.toneMapping=T.ACESFilmicToneMapping;
+      if(owner)return false;
+      if(!renderer){
+        try{
+          renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
+        }catch{return false;}
+        renderer.toneMapping=T.ACESFilmicToneMapping;
+      }
+      if(renderer.getContext().isContextLost())return false;
+      clearTimeout(idleTimer);
+      clearTimeout(releaseTimer);
+      owner=dialog;
+      for(const attr of slot.attributes)canvas.setAttribute(attr.name,attr.value);
+      slot.replaceWith(canvas);
+      if(inspectScene)return true;
       inspectScene=new T.Scene();
       inspectScene.environment=roomScene.environment;
       inspectScene.environmentIntensity=.38;
@@ -192,6 +210,20 @@
     }
     function restore(){
       cancelFlight();
+      if(owner===dialog){
+        canvas.replaceWith(slot);
+        owner=null;
+        renderer.renderLists.dispose();
+        idleTimer=setTimeout(trimBuffer,10000);
+        // Only independently generated detail meshes are owned by the viewer.
+        // Standard furniture clones borrow the room's geometry and materials.
+        if(releasePreview)releaseTimer=setTimeout(()=>{
+          if(dialog.open||!preview)return;
+          pivot.remove(preview);
+          releasePreview(preview);
+          preview=null;
+        },10000);
+      }
       if(hidSource){
         object.visible=true;
         invalidate();
@@ -236,9 +268,11 @@
     dialog.addEventListener('close',()=>{if(!dialog.open)restore();});
     dialog.addEventListener('click',event=>{if(event.target===dialog)close();});
     button.addEventListener('click',close);
-    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();abort();});
-    canvas.addEventListener('pointerdown',event=>{
-      if(flight||event.button!==0)return;
+    canvas.addEventListener('webglcontextlost',event=>{
+      if(owner===dialog){event.preventDefault();abort();}
+    });
+    dialog.addEventListener('pointerdown',event=>{
+      if(event.target!==canvas||flight||event.button!==0)return;
       if(freeOrbit&&event.pointerType==='touch'){
         if(pointers.size>=2)return;
         canvas.setPointerCapture(event.pointerId);
@@ -254,7 +288,7 @@
       const {x,y}=point(event);
       drag={id:event.pointerId,x,y};
     });
-    canvas.addEventListener('pointermove',event=>{
+    dialog.addEventListener('pointermove',event=>{
       if(pointers.has(event.pointerId)){
         pointers.set(event.pointerId,point(event));
         if(pinch&&pointers.size===2){
@@ -271,13 +305,13 @@
       queueDraw();
     });
     for(const type of ['pointerup','pointercancel','lostpointercapture']){
-      canvas.addEventListener(type,event=>{
+      dialog.addEventListener(type,event=>{
         if(pointers.delete(event.pointerId))pinch=null;
         if(drag?.id===event.pointerId)drag=null;
       });
     }
-    const keyboardTarget=freeOrbit?dialog:canvas;
-    keyboardTarget.addEventListener('keydown',event=>{
+    dialog.addEventListener('keydown',event=>{
+      if(!freeOrbit&&event.target!==canvas)return;
       if(event.target.closest('.pose-editor'))return;
       if(flight)return;
       switch(event.key){
@@ -291,7 +325,8 @@
       event.preventDefault();
       draw();
     });
-    if(freeOrbit)canvas.addEventListener('wheel',event=>{
+    if(freeOrbit)dialog.addEventListener('wheel',event=>{
+      if(event.target!==canvas)return;
       event.preventDefault();
       if(flight)return;
       zoomTo(zoom*Math.exp(-event.deltaY*.0012));

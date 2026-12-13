@@ -164,9 +164,34 @@
         kind==='wall'?1.206:0);
       registry.get(id).definition=def;
     }
+    // Warehouse thumbnails need no geometry. Keep only a small working set
+    // after browsing. Placed objects and the current preview stay resident.
+    const recent=new Set(),cacheLimit=6;
+    const inspector=document.getElementById('furniture-inspector');
+    let trimTimer;
+    function scheduleTrim(){
+      if(recent.size<=cacheLimit||trimTimer)return;
+      trimTimer=setTimeout(()=>{
+        trimTimer=0;
+        if(inspector?.open){
+          inspector.addEventListener('close',scheduleTrim,{once:true});
+          return;
+        }
+        const stored=[...recent].filter(entry=>!entry.pivot.visible);
+        for(const entry of stored.slice(0,-cacheLimit)){
+          recent.delete(entry);
+          props.release(entry.object);
+        }
+      },8000);
+    }
     function ensure(id){
       const entry=registry.get(id);
-      if(entry?.definition&&!entry.object.children.length)props.build(entry.object,entry.definition);
+      if(entry?.definition){
+        if(!entry.object.children.length)props.build(entry.object,entry.definition);
+        recent.delete(entry);
+        recent.add(entry);
+        scheduleTrim();
+      }
       return entry?.object;
     }
     function decoration(id,support,width,depth,offsetX=0){
@@ -324,12 +349,12 @@
           if(object.userData.tilted){pivot.rotation.set(0,0,0);object.userData.tilted=false;}
           continue;
         }
-        ensure(id);
         if(!placement){
           pivot.rotation.set(angles.tilt*Math.PI/180,0,angles.roll*Math.PI/180,'YXZ');
           object.userData.tilted=true;
           continue;
         }
+        ensure(id);
         const key=placement.layer?placement.support+'/'+placement.layer:placement.support;
         let y=kind==='surface'?surfaceHeights.get(key):supportHeight;
         if(kind==='wall'&&angles)y=1.65-height/2000;
@@ -346,6 +371,7 @@
         else if(id==='desk' || id==='nightW' || id==='nightE')bounds.expandByScalar(.40);
       }
       updateDrawers();
+      scheduleTrim();
       shadeDesk(placed);
       setFlexibleOcclusion(changedRoom);
       deskLamp.setAvailable(registry.get('deskLamp').pivot.visible);

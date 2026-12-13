@@ -59,7 +59,7 @@
     function textile(width,height,paint,relief=false){
       const canvas=document.createElement('canvas');
       canvas.width=width;canvas.height=height;
-      const ctx=canvas.getContext('2d');
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
       paint(ctx,width,height);
       const data=ctx.getImageData(0,0,width,height);
       const warp=Array.from({length:width},()=>random()-.5);

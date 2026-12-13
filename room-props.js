@@ -394,5 +394,17 @@
       model.add(mesh);
     }
   }
-  window.CET_ROOM_PROPS={catalog,icons,build};
+  // Only geometry and per-item finishes belong to this prop. The common
+  // wood, steel, lacquer and matte materials can still be in the room.
+  function release(model){
+    const shared=new Set(materials.values());
+    for(const mesh of model.children){
+      mesh.geometry.dispose();
+      if(shared.has(mesh.material))continue;
+      mesh.material.map?.dispose();
+      mesh.material.dispose();
+    }
+    model.clear();
+  }
+  window.CET_ROOM_PROPS={catalog,icons,build,release};
 })();

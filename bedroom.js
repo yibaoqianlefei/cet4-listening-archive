@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  async function install(scene, renderer, cabinet) {
+  async function install(scene, renderer, cabinetReady) {
     const T = window.THREE;
     const { groups, plan, environment, occlusion, layoutOcclusion } = window.CET_BEDROOM_DATA;
     const {cell,columns,rows,planes}=occlusion;
@@ -8,11 +8,21 @@
     const finishes=window.CET_ROOM_SURFACE_FINISHES;
     const textureLoader=new T.TextureLoader();
     const textureAnisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-    const [homeAO,layoutAO,frameOak,plaster,sky,view]=await Promise.all([
+    // Start all independent decode jobs before generating procedural finishes.
+    const room=new T.Group(),opaque=[];
+    const ready=Promise.all([
       inflate(occlusion.data),inflate((layoutOcclusion??occlusion).data),
       woodMaps(renderer,...finishes.frameOak),textureLoader.loadAsync(finishes.plaster),
-      textureLoader.loadAsync(environment),textureLoader.loadAsync(window.CET_WINDOW_VIEW)
+      textureLoader.loadAsync(environment),textureLoader.loadAsync(window.CET_WINDOW_VIEW),
+      cabinetReady,window.CET_WARDROBE.install(room,opaque),
+      window.CET_STUDY_DESK.install(room,renderer,plan),
+      window.CET_BEDSIDE.install(room,renderer,plan),
+      window.CET_BAUHAUS_COLLECTION.create(renderer),
+      Promise.all(groups.map(g=>Promise.all([inflate(g.v),inflate(g.i),g.uv?inflate(g.uv):null])))
     ]);
+    const bindFinish=window.CET_INTERIOR_FINISHES.create(T,textureAnisotropy);
+    const [homeAO,layoutAO,frameOak,plaster,sky,view,cabinet,wardrobe,desk,
+      {westBedside,eastBedside,vase},collection,surfaces]=await ready;
     plaster.wrapS=plaster.wrapT=T.RepeatWrapping;
     plaster.anisotropy=textureAnisotropy;
     for(const map of [...frameOak,plaster])map.channel=1;
@@ -50,27 +60,23 @@
       material.aoMap=ambientMap;
       material.aoMapIntensity=surface==='floor'?.54:.92;
     }
-    const bindFinish=window.CET_INTERIOR_FINISHES.create(T,textureAnisotropy);
 
     const [x, z, width, depth] = plan.items.bookcase;
     cabinet.position.set((x + width / 2) / 1000, 0, (z + depth / 2) / 1000);
     cabinet.rotation.y = Math.PI;
     scene.add(cabinet);
 
-    const room = new T.Group();
     const artwork = new T.Group();
     const bed=window.CET_BAUHAUS_BED.create(plan,frameOak);
     const chair=window.CET_BAUHAUS_CHAIR.create(plan,frameOak);
     const door=window.CET_BAUHAUS_DOOR.create(plan,frameOak);
     const reveals=new Map();
     room.add(artwork,bed,chair,door.root);
-    const opaque = [...bed.children,...chair.children,...door.surfaces];
+    opaque.push(...bed.children,...chair.children,...door.surfaces);
     const curtains=window.CET_BAUHAUS_CURTAINS?.create({room,plan,opaque});
     const slidingWindow=window.CET_BAUHAUS_WINDOW.create({room,plan,opaque});
-    async function addSurface(group){
-      const [vertices,indices,textureCoordinates]=await Promise.all([
-        inflate(group.v),inflate(group.i),group.uv?inflate(group.uv):null
-      ]);
+    function addSurface(group,index){
+      const [vertices,indices,textureCoordinates]=surfaces[index];
       const packed = new Int16Array(vertices);
       const positions = new Float32Array(packed.length / 2);
       const normals = new Float32Array(positions.length);
@@ -122,13 +128,7 @@
         }
       }
     }
-    const [wardrobe,desk,{westBedside,eastBedside,vase},collection]=await Promise.all([
-      window.CET_WARDROBE.install(room,opaque),
-      window.CET_STUDY_DESK.install(room,renderer,plan),
-      window.CET_BEDSIDE.install(room,renderer,plan),
-      window.CET_BAUHAUS_COLLECTION.create(renderer),
-      ...groups.map(addSurface)
-    ]);
+    groups.forEach(addSurface);
     const roomDrawers=window.CET_ROOM_DRAWERS.create(opaque);
     roomDrawers.register(desk,'书桌');
     roomDrawers.register(westBedside,'左床头柜','nightW-');

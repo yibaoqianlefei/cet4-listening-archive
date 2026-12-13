@@ -35,6 +35,14 @@
       canvas, confirmTap, clearTaps,
       onAvailability:showAvailability, onStatus:text=>{status.textContent=text;}
     });
+    // The live Three objects retain all buffers and texture sources needed
+    // for WebGL restoration. Drop the separate, single-use transport data.
+    delete window.CET_CABINET_MODEL.model;
+    window.CET_BEDROOM_DATA={plan:window.CET_BEDROOM_DATA.plan};
+    window.CET_BAUHAUS_ASSETS={metadata:window.CET_BAUHAUS_ASSETS.metadata};
+    for(const key of ['CET_WARDROBE_MODEL','CET_DESK_MODEL','CET_DESK_FINISHES','CET_BEDSIDE_MODEL',
+      'CET_ROOM_SURFACE_FINISHES','CET_WINDOW_VIEW','CABINET_WOOD_TEXTURE_URL'])
+      delete window[key];
     showAvailability(true);
   }
   start().catch(error=>{
